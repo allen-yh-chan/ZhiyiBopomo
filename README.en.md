@@ -61,6 +61,8 @@ If TextEdit works, focus a text field in each affected app and leave it running.
 python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 ```
 
+If the **shared** catalog shows `STALE_PATH`, check [the installed location](ZhiyiBopomo.md#更新與輸入來源) and your enabled input sources. Save your work, sign out and back in, then run the check again. Leave both the shared catalog and the per-app files in place.
+
 If the shared catalog shows `CURRENT` but an app shows `LEGACY_ONLY` or `STALE_PATH` (the old app location), save your work, quit that app with ⌘Q and reopen it. `UNKNOWN` means the tool could not verify the loaded catalog. Try typing in the app’s search field. Leave its caches intact.
 
 If A or 知 is missing from the menu bar, open System Settings → Keyboard and run `python3 -B tools/zhiyi_input_check.py KeyboardSettings TextInputMenuAgent`. Check [the input menu troubleshooting steps](ZhiyiBopomo.md#選單列沒有-a-或知) before changing any files.

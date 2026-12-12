@@ -14,7 +14,8 @@
 #                                        copy is upgraded too
 #   com.nyanako.inputmethod.shanjie.dev  善解（開發版）.app (the default local build), previous kept as
 #                                        .shanjie-dev-previous; never touches the shipping copy
-#   org.zhiyibopomo.inputmethod.zhiyi   知意注音.app, isolated from both BopoMola bundles
+#   org.zhiyibopomo.inputmethod.zhiyi   知意注音.app on a fresh install. Keep the existing 知意注音.app
+#                                        or Zhiyi Bopomo.app on update, isolated from BopoMola.
 #   anything else                        refused
 #
 # Going back to a version without the App Sandbox (0.4.x or earlier; docs/spec/install-and-update.md §9.2): the sandboxed version moved
@@ -65,11 +66,11 @@ esac
 # bundle ID can leave macOS clients with conflicting input source records.
 check_zhiyi_bundle() {
   local existing_id
-  [ -d "$1" ] || fail "$1 不是 App 目錄，已停止。"
+  [ -d "$1" ] || fail "$1 不是 App 目錄。請先備份並確認檔案用途，保留原檔，勿直接覆寫。"
   existing_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
   case "$existing_id" in
     "$ID"|org.contextzhuyin.inputmethod.zhiyi) return 0 ;;
-    *) fail "$1 的識別碼不符，已停止。" ;;
+    *) fail "$1 的識別碼不符或無法讀取。請先備份再核對來源，勿直接覆寫。若為隱藏的上一版備份，請參閱 ZhiyiBopomo.md「更新與輸入來源」。" ;;
   esac
 }
 DISPLAY_NAME="$NAME"
@@ -80,7 +81,7 @@ if [ "$EXECUTABLE" = ZhiyiBopomo ]; then
     path="$IM/$candidate.app"
     [ ! -L "$path" ] || fail "$path 是連結，已停止。"
     [ -e "$path" ] || continue
-    [ -z "$installed" ] || fail "找到兩份知意，請確認要保留哪一份，再重試。"
+    [ -z "$installed" ] || fail "找到兩份知意。請先在「活動監視器」核對執行中的 ZhiyiBopomo 路徑，依 ZhiyiBopomo.md「更新與輸入來源」處理。"
     check_zhiyi_bundle "$path"
     installed="$candidate"
   done

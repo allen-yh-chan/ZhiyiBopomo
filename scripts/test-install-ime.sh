@@ -266,6 +266,28 @@ no_calls "知意注音 install"
 )
 no_calls "Zhiyi installation path tests"
 
+# Fresh installs leave an existing backup alone. On update, neither an
+# occupied backup slot nor a plain file at an app path can be overwritten.
+(
+  H="$T/occupied"
+  IM="$H/Library/Input Methods"
+  PREV="$IM/.zhiyibopomo-previous"
+  mkdir -p "$IM"
+  echo keep > "$PREV"
+  run "$H" "$T/zhiyi1/知意注音.app" >/dev/null
+  [ "$(cat "$PREV")" = keep ] || fail "fresh installation changed a saved backup"
+  if err=$(run "$H" "$T/zhiyi2/知意注音.app" 2>&1); then fail "overwrote a plain backup file"; fi
+  [[ "$err" == *"不是 App"* && "$err" == *"備份"* ]] || fail "missing backup recovery step: $err"
+  [ "$(cat "$PREV")" = keep ] && [ "$(marker "$IM/知意注音.app")" = v1 ] || fail "occupied backup changed"
+  mv "$IM/知意注音.app" "$T/occupied-saved"
+  echo keep > "$IM/Zhiyi Bopomo.app"
+  if err=$(run "$H" "$T/zhiyi2/知意注音.app" 2>&1); then fail "overwrote a plain app file"; fi
+  [[ "$err" == *"不是 App"* ]] || fail "wrong reason for refusing a plain app file: $err"
+  [ "$(cat "$IM/Zhiyi Bopomo.app")" = keep ] && [ ! -e "$IM/知意注音.app" ] || fail "occupied app changed"
+  no_staging "$H" || fail "staging left after refusing an occupied path"
+)
+no_calls "occupied Zhiyi paths"
+
 # 10. The shipping build still goes to 善解輸入法.app, with a development copy installed: the
 #     development copy and its previous version are untouched.
 dsnap() { (cd "$IM" && find "$DEV" .shanjie-dev-previous -type f -exec shasum -a 256 {} + | sort); }

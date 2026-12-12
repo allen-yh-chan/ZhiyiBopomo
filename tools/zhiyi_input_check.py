@@ -129,7 +129,10 @@ def main():
                 ok &= state == "CURRENT"
     except (OSError, subprocess.TimeoutExpired):
         parser.error("無法完成清單檢查，請確認系統工具及讀取權限。")
-    print("清單只供診斷。請在前景 App 關閉大寫鎖定，切到知意，按 2 確認組出「ㄉ」。")
+    if system == "STALE_PATH":
+        print("勿移動共用清單。先核對知意的安裝位置與輸入來源，儲存工作並登出再登入後重查。")
+    else:
+        print("清單只供診斷。請在前景 App 關閉大寫鎖定，切到知意，按 2 確認組出「ㄉ」。")
     return 0 if ok else 1
 
 

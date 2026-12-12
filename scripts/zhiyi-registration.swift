@@ -58,11 +58,21 @@ private func installedApp(in directory: URL) -> URL? {
 
 private func repair() throws {
     let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Input Methods")
-    guard !IsSecureEventInputEnabled(), let url = installedApp(in: directory),
-          let bundle = Bundle(url: url), bundle.bundleIdentifier == current,
-          let modes = bundle.object(forInfoDictionaryKey: "ComponentInputModeDict") as? [String: Any],
+    guard !IsSecureEventInputEnabled() else {
+        print("安全輸入仍在使用中。請離開密碼欄，完成或取消登入後再試。")
+        exit(2)
+    }
+    guard let url = installedApp(in: directory) else {
+        print("請確認目前帳號只安裝一份知意注音（知意注音.app 或 Zhiyi Bopomo.app），且不是連結。詳見 ZhiyiBopomo.md「更新與輸入來源」。")
+        exit(2)
+    }
+    guard let bundle = Bundle(url: url), bundle.bundleIdentifier == current else {
+        print("安裝包的識別碼不符或無法讀取。請核對版本及來源，保留原檔。")
+        exit(2)
+    }
+    guard let modes = bundle.object(forInfoDictionaryKey: "ComponentInputModeDict") as? [String: Any],
           (modes["tsInputModeListKey"] as? [String: Any])?[mode] != nil else {
-        print("請離開密碼欄位，並確認目前帳號只安裝一份知意注音（知意注音.app 或 Zhiyi Bopomo.app），且不是連結。")
+        print("安裝包缺少知意注音模式。請檢查安裝包是否完整，再嘗試登錄。")
         exit(2)
     }
     let verify = Process()

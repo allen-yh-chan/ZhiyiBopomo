@@ -63,6 +63,8 @@ make zhiyi-bopomo-check
 python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 ```
 
+若系統共用清單是 `STALE_PATH`，先核對[知意安裝位置](ZhiyiBopomo.md#更新與輸入來源)和輸入方式。儲存工作、登出再登入後重查。勿移動共用清單，也先保留各 App 的鍵盤檔。
+
 若共用清單是 `CURRENT`，個別 App 是 `LEGACY_ONLY` 或 `STALE_PATH`（仍指向舊位置），先儲存工作，按 ⌘Q 完全結束該 App 再重開。若看到 `UNKNOWN`，工具無法確認當下載入的清單。請先回到該 App 的搜尋欄實際試打，勿據此清除快取。
 
 若仍未恢復，依[鍵盤清單檢查與實機修復紀錄](ZhiyiBopomo.md#只有部分-app-能打注音)處理。一般更新沿用知意的識別碼，無須例行清除快取。

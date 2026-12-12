@@ -65,13 +65,17 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 [檢查工具](tools/zhiyi_input_check.py)用 `lsof` 核對程序開啟的檔案、裝置編號與 inode，再比對 macOS 共用清單與各 App 的 `com.apple.IntlDataCache.le.kbdx`。它不會關閉 App、讀取輸入內容或更改設定。快取格式可能隨 macOS 版本改變，檢查結果只作為排查線索。
 
+先看第一行「系統共用清單」。共用清單為 `CURRENT` 時才依個別 App 的結果處理。
+
 | 檢查結果 | 下一步 |
 |---|---|
+| 共用為 `STALE_PATH` | 共用清單指向知意的舊路徑。先確認[實際安裝位置](#更新與輸入來源)及「系統設定 → 鍵盤 → 輸入方式」，儲存工作後登出再登入，重跑檢查。**勿移動共用清單**，也先保留各 App 的檔案。若仍未恢復，核對下方的系統登錄。 |
+| 共用為 `LEGACY_ONLY` 或 `UNKNOWN` | 先核對安裝與啟用狀態，確認檢查工具可讀取清單，再檢查[系統登錄](#新舊識別碼混用)。保留原檔。 |
 | 共用與 App 都是 `CURRENT` | 清單含知意模式。若格式中找不到可辨認的安裝路徑，這項結果只代表識別碼吻合。用 Control＋空白鍵來回切換並實際試打。若失敗，確認焦點、大寫鎖定、是否為密碼欄位及該 App 的輸入偏好。 |
 | 共用為 `CURRENT`，App 為 `LEGACY_ONLY` | 該 App 的清單有小麥或舊版知意，缺少現行知意。先儲存工作，用 ⌘Q 完全結束該 App，重開後重跑檢查。 |
 | 共用為 `CURRENT`，App 為 `STALE_PATH` | 這份清單記錄另一個已不存在的知意路徑。先確認實際安裝位置，儲存工作後完全結束該 App，再開啟重測。 |
 | 共用為 `MIXED` | 清單同時含新舊識別碼，依[新舊識別碼混用](#新舊識別碼混用)核對輸入模式實際所屬的程式。 |
-| `UNKNOWN`、單一 App `MIXED` 或共用清單缺少知意 | 先確認輸入來源、程序名稱及前景焦點。程序未開、檔案已替換或格式未知都可能造成判斷不明，勿據此清除快取。 |
+| 共用為 `CURRENT`，App 為 `UNKNOWN` 或 `MIXED` | 先確認輸入來源、程序名稱及前景焦點。程序未開、檔案已替換或格式未知都可能造成判斷不明，勿據此清除快取。 |
 
 若重開後仍是「共用 `CURRENT`、單一 App `LEGACY_ONLY` 或 `STALE_PATH`」，先取得使用者同意，讓使用者存好草稿。正常結束該 App 後，只備份、移開該 App 的舊鍵盤檔。以 LINE 為例，先用 `getconf DARWIN_USER_CACHE_DIR` 取得快取根目錄，再比對工具列出的 `jp.naver.line.mac/com.apple.IntlDataCache.le.kbdx`。遇到 `shared`、不明路徑或符號連結就停止。保留可還原的原檔，切勿清空整個目錄、覆寫共用清單、刪除偏好或選字記憶。
 
@@ -95,7 +99,17 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 ### 更新與輸入來源
 
-初次安裝使用 `知意注音.app`。如果目前帳號已經使用 `Zhiyi Bopomo.app`，安裝程式會直接更新該位置。兩個檔名同時存在時，安裝和重新註冊都會停止。請先核對並備份要保留的版本，避免重複安裝。不要為了一般升級改名。
+初次安裝使用 `知意注音.app`。如果目前帳號已經使用 `Zhiyi Bopomo.app`，安裝程式會直接更新該位置。不要為了一般升級改名。
+
+**同時看到兩份知意**　安裝和重新註冊都會停止。先切到知意，在「活動監視器」搜尋 `ZhiyiBopomo`，按兩下程序並查看「打開的檔案和連接埠」的執行檔路徑，或在終端機執行以下唯讀指令。
+
+```sh
+ps -U "$(id -u)" -o comm= | grep -F '/Contents/MacOS/ZhiyiBopomo'
+```
+
+這只顯示正在執行的副本。兩份 App 可能共用識別碼，登錄檢查單憑識別碼無法辨識檔名。沒有唯一結果或無法確認哪一份可正常組字時，先保留兩份。確認後記下可用版本的路徑，切回 ABC，儲存工作，將另一份備份到 `Input Methods` 以外的目錄。登出再登入後重查並試打，保留可還原的備份。
+
+**安裝位置或備份遭占用**　若安裝器指出普通檔案、連結或不符的識別碼，在 Finder 按 ⇧⌘G 前往 `~/Library/Input Methods/`，按 ⇧⌘. 顯示隱藏項目。先備份並辨識該項目。若確認 `.zhiyibopomo-previous` 是上次中斷留下的殘缺備份，可將它移至其他備份目錄再試。保留來源不明的檔案與連結，請勿直接刪除。
 
 一般更新沿用安裝位置、輸入法識別碼 `org.zhiyibopomo.inputmethod.zhiyi` 和模式 `org.zhiyibopomo.inputmethod.zhiyi.zhuyin`。當 macOS 已列出並啟用本體和模式，且沒有需遷移的舊模式時，[註冊流程](macos/Sources/ShanjieInstall/Registration.swift)會跳過輸入來源的重新註冊與啟用。更新詞庫、模型或程式時應保留這些識別碼。安裝指令不會清除其他 App 的快取。
 
@@ -133,7 +147,7 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 知意把選字記憶存放在自己沙盒內的 `Library/Application Support/ZhiyiBopomo/learning.tsv`。試打視窗使用另一個識別碼 `org.zhiyibopomo.trial`，不會寫入這份記憶。請勿把個人選字檔放進專案或附在問題回報中。
 
-同一識別碼的版本可直接更新。若從使用不同識別碼的早期測試版升級，請先切至 ABC，保留舊版容器，確認新版能讀取偏好設定與選字記憶後再移除舊的輸入來源。安裝程式會把上次安裝的程式保留在 `~/Library/Input Methods/.zhiyibopomo-previous`，再次更新時會替換這份備份。
+同一識別碼的版本可直接更新。若從使用不同識別碼的早期測試版升級，請先切至 ABC，保留舊版容器，確認新版能讀取偏好設定與選字記憶後再移除舊的輸入來源。安裝程式會把上次安裝的程式保留在 `~/Library/Input Methods/.zhiyibopomo-previous`，更新時先核對既有備份的識別碼，符合現行或舊版知意才替換。若識別碼不符或無法讀取，先依[更新與輸入來源](#更新與輸入來源)排查。首次安裝不會輪替備份。
 
 ## 建置與檢查
 
