@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import ShanjieKit
 import SwiftUI
@@ -12,7 +13,7 @@ final class EnglishNoticeAdapter: NSObject, EnglishNoticePanel, NSWindowDelegate
     private static let width: CGFloat = 400
     private lazy var window: PanelWindow = {
         let w = PanelWindow(contentRect: .zero, styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: true)
-        w.title = "善解"
+        w.title = MenuEntry.Text.product
         w.level = .floating
         w.hidesOnDeactivate = false
         w.isReleasedWhenClosed = false

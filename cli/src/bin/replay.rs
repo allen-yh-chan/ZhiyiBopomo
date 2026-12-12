@@ -1,8 +1,9 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! `shanjie-replay` (docs/spec/evaluation.md §4): rows typed key by key through the real engine, set up like the App.
 //! Research tool, not shipped. Output is numbers only: the summary line on stdout, `--rowstats`, `--keys`, `--key-times` and `--firsts` files.
 //!
 //! shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--learn off|on] [--rerank each|final]
-//!                [--learn-file FILE] [--learn-guard on|off] [--correct] [--colloquial FILE | --no-colloquial] [--no-reading-decode] [--rowstats FILE] [--keys FILE]
+//!                [--learn-file FILE] [--learn-guard on|off] [--correct] [--from-start] [--context-model] [--colloquial FILE | --no-colloquial] [--no-reading-decode] [--rowstats FILE] [--keys FILE]
 //!                [--firsts FILE] [--packs LIST] [--rerank-level conservative|standard|aggressive] [--sinit-stretches FILE]
 //!                [--no-recur] [--no-pool-recur] [--no-tone3] [--no-word-boost | --word-boost V] [--key-times FILE] [--pred [--pred-async-now | --pred-async-drop]] [--lexicon-bin FILE [--predidx-bin FILE]]
 //!
@@ -53,15 +54,18 @@ use cli::common::{dev_rows, format_rowstats, load_lenient, read_rows, root};
 use cli::replay::{build_engine_packs, format_key_times, format_keys, format_sinit_stretches, replay_row, sinit_line, summary_line, Cfg, PredAsync, Rerank, RowIn};
 use core::engine::{PACK_ACG, PACK_BEAUTY, PACK_IT, PACK_LEGAL, PACK_MEDICAL, PACK_MEME, PACK_QUOTES};
 use core::eval::sha256_hex;
+#[cfg(unix)]
 use core::learn_store::{Opened, FILE};
 use core::lm::Profile;
 use core::tinylm::RerankLevel;
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// Whether two paths are the same file (same device and inode, so hard links and symlinks count); a path that does not exist is not.
+#[cfg(unix)]
 fn same_file(a: &str, b: &str) -> bool {
     match (fs::metadata(a), fs::metadata(b)) {
         (Ok(x), Ok(y)) => (x.dev(), x.ino()) == (y.dev(), y.ino()),
@@ -70,7 +74,9 @@ fn same_file(a: &str, b: &str) -> bool {
 }
 
 /// A private (0700) per-run directory holding the copy of the `--learn-file`; removed when dropped, also on error paths.
+#[cfg(unix)]
 struct TempDir(PathBuf);
+#[cfg(unix)]
 impl TempDir {
     fn new() -> Result<TempDir, String> {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -79,6 +85,7 @@ impl TempDir {
         Ok(TempDir(dir))
     }
 }
+#[cfg(unix)]
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -93,6 +100,8 @@ fn run() -> Result<(), String> {
     let (mut rows_file, mut dev, mut profile_name) = (None::<String>, None::<usize>, "chat".to_string());
     let (mut tl, mut learn, mut cfg) = (true, false, Cfg { correct: false, rerank: Rerank::Each, pred_async: PredAsync::Off, strict: false });
     let (mut rowstats, mut keys, mut firsts) = (None::<String>, None::<String>, None::<String>);
+    let mut from_start = false;
+    let mut context_model = false;
     let (mut sinit_stretches, mut key_times, mut recur) = (None::<String>, None::<String>, true);
     let mut pool_recur = true;
     let mut tone3 = true;
@@ -135,6 +144,8 @@ fn run() -> Result<(), String> {
                 }
             }
             "--correct" => cfg.correct = true,
+            "--from-start" => from_start = true,
+            "--context-model" => context_model = true,
             "--strict" => cfg.strict = true,
             "--colloquial" => colloquial = Some(val()?),
             "--no-colloquial" => no_colloquial = true,
@@ -200,8 +211,15 @@ fn run() -> Result<(), String> {
     };
     let root = root();
     let len = load_lenient()?;
+    // Private learning snapshots require Unix permissions. Other hosts can replay public rows
+    // with in-memory learning, creating only new files (including when the path is a link).
+    #[cfg(not(unix))]
+    if learn_file.is_some() {
+        return Err("--learn-file requires Unix private-file permissions".into());
+    }
     // An output that is the rows file would be emptied before the rows are read, and one that is the learning file would empty
     // it: refuse, comparing the files themselves (device and inode). `--firsts` could print learned words of the private file.
+    #[cfg(unix)]
     for (opt, f) in [("--rowstats", &rowstats), ("--keys", &keys), ("--firsts", &firsts), ("--sinit-stretches", &sinit_stretches), ("--key-times", &key_times)] {
         for (what, src) in [("--rows", &rows_file), ("--learn-file", &learn_file)] {
             if let (Some(f), Some(src)) = (f, src) {
@@ -283,6 +301,10 @@ fn run() -> Result<(), String> {
     eprintln!("lexicon: source={}", e.lexicon_source());
     eprintln!("predidx: source={}", e.predidx_source());
     e.set_learn_guard(guard);
+    e.set_context_model(context_model);
+    if from_start {
+        e.set_forward_selection(true);
+    }
     e.set_reading_decode(reading_decode);
     e.set_recur(recur);
     if word_boost_value.is_some() && !e.word_boost_loaded() {
@@ -326,11 +348,14 @@ fn run() -> Result<(), String> {
         if tone3 { "+t3c" } else { "" },
     );
     let tag = if cfg.strict { format!("{tag}+strict") } else { tag };
+    let tag = if context_model { format!("{tag}+context-model") } else { tag };
+    let tag = if from_start { format!("{tag}+from-start") } else { tag };
     if let Some(l) = level {
         e.set_rerank_level(l).map_err(|_| "set_rerank_level failed")?;
     }
     // The file is copied (bytes only) into a private temporary directory under the name the store loads; core opens, and with
     // `--learn on` writes, only the copy. Anything but a normal load is an error: a replay without the learnings would mislead.
+    #[cfg(unix)]
     if let Some(f) = &learn_file {
         // Bytes only (no mode, flags, ACLs or xattrs of the source), read before any output file is created. The learner is in
         // memory after `learning_open`, so the copy is removed right away; with `--learn on` later saves fail harmlessly
@@ -352,7 +377,14 @@ fn run() -> Result<(), String> {
         }
     }
     // Opened after the rows are read, like the CLI's outputs are not touched by a failed start.
-    let create = |f: Option<String>| f.map(|f| fs::File::create(f).map_err(|e| format!("cannot create output file ({:?})", e.kind()))).transpose();
+    let create = |f: Option<String>| f.map(|f| {
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        options.create(true).truncate(true);
+        #[cfg(not(unix))]
+        options.create_new(true);
+        options.write(true).open(f).map_err(|e| format!("cannot create output file ({:?})", e.kind()))
+    }).transpose();
     let (rowstats, keys, firsts, sinit_stretches, key_times) = (create(rowstats)?, create(keys)?, create(firsts)?, create(sinit_stretches)?, create(key_times)?);
     let mut outs = Vec::with_capacity(rows.len());
     for (i, r) in rows.iter().enumerate() {

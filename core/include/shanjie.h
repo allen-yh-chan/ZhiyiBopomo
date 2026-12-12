@@ -1,3 +1,4 @@
+/* Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). */
 /*
  * shanjie core C ABI (docs/spec/c-abi.md §1). Implemented in core/src/ffi.rs; link libcore.a.
  *
@@ -173,9 +174,10 @@ int32_t shanjie_engine_key(ShanjieEngine *engine, ShanjieKey key, ShanjieOutput 
 //   closed and a prediction row showing (entered or not), pick(index) selects that row's item (index
 //   counts from 0 in the row; the click is an explicit choice). docs/spec/learning.md §4.3: the pick is learned like a
 //   candidate-window re-pick (nothing displaced) at the commit, when learning is on at the pick and at the commit.
-//   Predict-down (docs/spec/prediction.md §5): a window opened while a passive prediction row was showing lists
-//   the row's items first, in the row's order; picking one of them (or its digit, or ENTER on it) is picking it from the
-//   row, the same as the call above, then the window closes. One whose reading is exactly the typed syllables before the
+//   See docs/spec/prediction.md §5 for when a window includes passive predictions. With completed syllables,
+//   only traditional selection (scheme 0, forward selection off) may include them. With a single pending syllable,
+//   Down can open a predictions-only list in either scheme. Choosing a prediction by click, digit or ENTER uses
+//   the same logic as a row pick and closes the window. One whose reading is exactly the typed syllables before the
 //   cursor is the lexicon's candidate for that span, and picking it is a re-pick (docs/spec/prediction.md §5). Any
 //   prediction pick, from the row or the window, keeps the words left of its span as shown (docs/spec/keys-and-composition.md §6.3).
 //   1 when engine or out is NULL; 2 when there is neither a candidate window nor a prediction row, or
@@ -210,6 +212,12 @@ int32_t shanjie_engine_set_prediction(ShanjieEngine *engine, uint32_t enabled, S
 //   current setting on every output, so a row on screen is re-rendered in the new orientation in the snapshot (value 2
 //   when vertical). In the entered vertical row Up / Down move the selection (stopping at both ends). Call it after every engine creation, like set_prediction.
 int32_t shanjie_engine_set_candidate_vertical(ShanjieEngine *engine, uint32_t enabled, ShanjieOutput **out); // 0 or 1; returns a snapshot
+// Character context model for future composition. Default 0. Returns 0 on success, 1 on NULL, 2 unless enabled is 0 or 1.
+int32_t shanjie_engine_set_context_model(ShanjieEngine *engine, uint32_t enabled);
+// With forward selection enabled, scheme 0 windows for completed syllables start at the caret (last unit at End)
+// and omit passive predictions. For Space handling and single pending syllables see docs/spec/prediction.md §5.
+// Applies on the next open. Default 0. Returns 0 on success, 1 on NULL, 2 unless enabled is 0 or 1.
+int32_t shanjie_engine_set_forward_selection(ShanjieEngine *engine, uint32_t enabled);
 // key-scheme (docs/spec/keys-and-composition.md §4.1, the `m` rows): set_key_scheme 0 or 1 (2 otherwise, state unchanged), default 0, like
 //   set_candidate_vertical in its codes and its snapshot (handled 1, commit ""); 1 when engine or out is NULL. 0 is the key rules
 //   as they are (the macOS shell never calls this). 1 adds the Microsoft Zhuyin habits the Windows text service uses: Enter and Shift+Enter
@@ -693,7 +701,7 @@ int32_t shanjie_engine_pred_pending(ShanjieEngine *engine, uint32_t *pending);
 // pred_catch_ups (diagnostics): *count is how many times a key, a pick or a setting computed an owed row itself since the engine was made: the price of the
 //   next call arriving before the job was applied. Reads only; codes like pred_pending.
 int32_t shanjie_engine_pred_catch_ups(ShanjieEngine *engine, uint64_t *count);
-// Owed rows and what reads them: every key that gets past the keys of an entered row (Tab entering the row, Down and Space opening the window with the row's items first,
+// Owed rows and what reads them: every key that gets past the keys of an entered row (Tab entering the row, Down and Space opening a window per docs/spec/prediction.md §5,
 //   a key that does nothing and so gives the row back, any key that changes the composition) and shanjie_engine_pick with the window closed compute an owed row first, from
 //   the state the last call left, then go on as without set_pred_async; the job in hand is then stale. So do the settings that change what the row reads while keeping the
 //   row (set_english, set_abbreviation, set_candidate_length_cap, set_left_context, learning_open / clear, set_today, load_lm, load_tinylm, ...). Pass-through keys (rule 1

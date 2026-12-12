@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S2c: port of reference/proto/lm.py (SJLM0001 reader, bigram scoring, cap_overlay, LM beam decode).
 //! The Python code is ground truth; float operation order is kept on purpose (no fusing or reordering).
 //! R2: errors carry no content; nothing here formats input text.
@@ -2275,6 +2276,36 @@ pub fn decode_segment_fuzzy<'a>(
     tone3: Option<(&[crate::tone3::Pos], f64)>,
     mixed: Option<MixedEdges<'_, 'a>>,
 ) -> Result<Vec<Scored<'a>>, Error> {
+    decode_in_context(lex, syls, lm, scoring, start, end, beam, learn, demote, fuzzy, delta_sound, recur, tone3, mixed, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decode_in_context<'a>(
+    lex: &'a CappedLexicon,
+    syls: &[String],
+    lm: &Lm,
+    scoring: impl Into<Scoring>,
+    start: &str,
+    end: End<'_>,
+    beam: usize,
+    learn: Option<&Learn<'a>>,
+    demote: bool,
+    fuzzy: u32,
+    delta_sound: f64,
+    recur: Option<&RecurGrams>,
+    tone3: Option<(&[crate::tone3::Pos], f64)>,
+    mixed: Option<MixedEdges<'_, 'a>>,
+    domain: Option<&str>,
+) -> Result<Vec<Scored<'a>>, Error> {
+    // A whole learned reading can span several competing segmentations. Suppress
+    // the domain prior for all of them so the learned path can compete fairly.
+    let domain = domain.filter(|_| {
+        !learn.is_some_and(|ln| {
+            let key = record_key(context_key(ln.before), ln.after);
+            !ln.learner.lookup(&key, syls, ln.today).1.is_empty()
+        })
+    });
+    let mut histories = domain.map(|left| vec![vec![crate::context::History::new(left, "")]]);
     let recur = recur.filter(|r| !r.is_empty());
     let boost = lex.boost_now();
     let base = &*lex.base;
@@ -2477,6 +2508,12 @@ pub fn decode_segment_fuzzy<'a>(
                             (Some(_), ..) => delta - RECUR_BETA * in_word as f64,
                             _ => delta,
                         };
+                        let delta = match &histories {
+                            Some(cache) if learned.is_none() || hits[hits_of[hi]].1.is_empty() => {
+                                delta - cache[i - l][hi].score(word, i == n)
+                            }
+                            _ => delta,
+                        };
                         let sc = h.score + (term - delta) + if was_boosted { 0.0 } else { rd_term };
                         let before = if tri_on { h.words.last().map_or(start, |w| w.0) } else { "" };
                         let key = (format!("{}{word}", h.surface), before, word);
@@ -2523,6 +2560,10 @@ pub fn decode_segment_fuzzy<'a>(
         for h in &mut cand {
             h.ctx = lm.ctx_of(h.last);
             h.tri = lm.tri_of(cfg, h.prev, h.last, &mut memo);
+        }
+        if let (Some(cache), Some(left)) = (&mut histories, domain.filter(|_| i < n)) {
+            // Only the surviving paths need a history. Reuse it across all outgoing edges.
+            cache.push(cand.iter().map(|h| crate::context::History::new(left, &h.surface)).collect());
         }
         hyps[i] = cand;
     }

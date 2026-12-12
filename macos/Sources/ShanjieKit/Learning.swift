@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 
 // S4 in the shell (docs/spec/learning.md §2, §10): the left context, privacyGate, the
@@ -154,7 +155,7 @@ public struct MenuEntry: Equatable, Sendable {
         public static let halfPunctEtenNote = "倚天排列下 '、= 為注音鍵，維持注音。"
         /// The spacing toggle in the settings window and the line under it (docs/spec/english-mixed.md §9, §11).
         public static let spacing = "中英文之間自動加空格"
-        public static let spacingNote = "在漢字和半形英文、數字之間自動加一個空格（俗稱「盤古之白」）。只改善解送出的文字。"
+        public static let spacingNote = "在漢字和半形英文、數字之間自動加一個空格（俗稱「盤古之白」）。只改\(product)送出的文字。"
         public static let abbreviation = "可省略韻母"
         /// The line under the settings toggle (docs/spec/prediction.md §6; English mixing does not act while it is on: no shadow, ASCII
         /// is not sent to the core).
@@ -177,7 +178,8 @@ public struct MenuEntry: Equatable, Sendable {
         public static let packsHeader = "已開啟的詞包"
         /// No app name in the title (docs/spec/macos-shell.md §5.3).
         public static let appChat = "這個 App 用聊天設定"
-        public static let settings = "善解設定…"
+        public static let product = ZhiyiBopomo.isInputMethod ? ZhiyiBopomo.name : "善解"
+        public static let settings = "\(product)設定…"
         public static let clear = "清除選字記憶…"
         public static let excludeBackup = "不要備份選字記憶"
         public static let unavailable = "選字記憶無法存檔"
@@ -218,11 +220,11 @@ extension Shell {
         "org.keepassxc.keepassxc", "com.apple.Passwords", "com.apple.keychainaccess",
     ]
 
-    /// `~/Library/Application Support/shanjie` for the app; `nil` if the system has no such folder.
+    /// Each product uses its own learning directory inside its sandbox.
     /// Nothing is created here: the core creates the directory (0700) in `learning_open`.
     public static func learningURL() -> URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("shanjie", isDirectory: true)
+            .appendingPathComponent(ZhiyiBopomo.isInputMethod ? "ZhiyiBopomo" : "shanjie", isDirectory: true)
     }
 
     /// privacyGate (docs/spec/learning.md §3.1): paused on secure input, a denylisted app, or an unknown one.

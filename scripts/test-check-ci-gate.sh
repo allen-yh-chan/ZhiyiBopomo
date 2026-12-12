@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # scripts/check-ci-gate.sh against a stub `gh` (no network): a tag on the appcast.xml commit that
 # release.yml's publish job writes to main (no ci.yml run of its own) is judged by its parent's run;
 # a commit that changes appcast.xml and anything else is not walked over.
@@ -20,7 +21,7 @@ E=$(printf 'e%.0s' {1..40})   # appcast.xml only, parent A (two feed commits in 
 mkdir -p "$T/commits" "$T/runs"
 commit() { printf '{"parents":[{"sha":"%s"}],"files":%s}' "$2" "$3" > "$T/commits/$1.json"; }
 commit "$A" "$B" '[{"filename":"appcast.xml"}]'
-commit "$B" "$C" '[{"filename":"macos/Sources/Shanjie/main.swift"}]'
+commit "$B" "$C" '[{"filename":"macos/Sources/ZhiyiBopomo/main.swift"}]'
 commit "$D" "$B" '[{"filename":"appcast.xml"},{"filename":"README.md"}]'
 commit "$E" "$A" '[{"filename":"appcast.xml"}]'
 run() { printf '{"workflow_runs":[{"head_sha":"%s","head_branch":"main","event":"push","status":"completed","conclusion":"%s","created_at":"2026-10-16T00:00:00Z","html_url":"https://example.invalid/%s"}]}' "$1" "$2" "$1" > "$T/runs/$1.json"; }

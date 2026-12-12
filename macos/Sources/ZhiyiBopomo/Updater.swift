@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import os
 import ShanjieKit
@@ -27,7 +28,7 @@ import UpdateHost
 /// exception (docs/spec/install-and-update.md §1.3).
 @MainActor
 final class Updater: NSObject, SPUUpdaterDelegate {
-    private static let log = Logger(subsystem: "com.nyanako.inputmethod.shanjie", category: "update")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.nyanako.inputmethod.shanjie", category: "update")
     /// The first background tick comes a minute after launch, so the check never competes with the engine's start; then hourly.
     /// The hour only bounds how late a due check runs (the daily rule is `Updates.shouldCheck`); neither value was measured.
     private static let firstTick: TimeInterval = 60

@@ -1,3 +1,4 @@
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 target/
 .venv/
 __pycache__/
@@ -14,6 +15,10 @@ data/lm/
 # worktrees .agent-local is a symlink, which a directory-only pattern would not match.
 .agent-local
 CLAUDE.local.md
+# Local verification notes and agent diagnostics.
+/.worktree/
+/notes/session-pending.md
+/notes/tmp/state/
 
 # docs/spec/lexicon-binary.md §1: built from the text, never tracked.
 data/lexicon/lexicon-core.sjlx

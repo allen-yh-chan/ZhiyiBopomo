@@ -1,4 +1,6 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
+import Darwin
 import CShanjie
 import XCTest
 @testable import ShanjieKit
@@ -42,6 +44,25 @@ enum TestData {
     static let lexiconBinName = "lexicon-core.sjlx"
     static let predidxBinName = "predidx-core.sjpi"
 
+    // Parallel XCTest processes share this directory. Lock only while checking and
+    // replacing links. The CLI builds the binaries after this descriptor closes.
+    static func prepareLexiconLinks(in dir: URL, names: [String]) throws {
+        let fm = FileManager.default
+        let fd = open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_EXLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        for name in names where name != lexiconBinName && name != predidxBinName {
+            let link = dir.appendingPathComponent(name).path
+            let target = "../../../data/lexicon/\(name)"
+            // A moved checkout may have stale absolute links. Never replace a regular file.
+            if let existing = try? fm.destinationOfSymbolicLink(atPath: link) {
+                if existing == target { continue }
+                try fm.removeItem(atPath: link)
+            }
+            try fm.createSymbolicLink(atPath: link, withDestinationPath: target)
+        }
+    }
+
     /// The two files built once per test process from the repository's texts by the evaluation CLI, as scripts/build-app.sh builds the app's
     /// (`shanjie-eval lexbin build`, then `predidx build` on that lexicon and data/lm/bigram.sjlm). They sit in one folder of the build tree whose
     /// other entries link to data/lexicon/*, the folder `predidx build` reads. nil when the CLI is not built or a step fails (the tests that need
@@ -56,8 +77,11 @@ enum TestData {
         guard fm.isExecutableFile(atPath: cli.path),
               (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
               let names = try? fm.contentsOfDirectory(atPath: src.path) else { return nil }
-        for n in names where n != lexiconBinName && n != predidxBinName {
-            try? fm.createSymbolicLink(at: dir.appendingPathComponent(n), withDestinationURL: src.appendingPathComponent(n))  // exists already: same link
+        do {
+            try prepareLexiconLinks(in: dir, names: names)
+        } catch {
+            print("Failed to prepare test lexicon links: \(error)")
+            return nil
         }
         func run(_ args: [String]) -> Bool {
             let p = Process()

@@ -1,4 +1,5 @@
 # 資料與模型授權清單
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 每個檔一列：來源類型與規模／授權／署名。程式碼是 Apache-2.0。「隨 App 內附」指檔案或其衍生檔放進 macOS App 的 `Resources/`；Windows 安裝程式（MSI）帶哪些檔，見最後的「Windows 安裝程式」一節。兩邊都沒有帶的檔是建置輸入或評測資料，不隨安裝檔內附。
 
@@ -43,6 +44,8 @@
 | `data/packs/acg-v040-words.txt` | v0.4.0 出貨詞包的詞（v0.4.0 tag 的 `acg-add.tsv` 第二欄、位元組排序去重），建置工具用它區分「已出貨的詞」與新詞。建置輸入 | **CC BY-SA 4.0** | Wikipedia 貢獻者 |
 | `data/packs/acg-kept-c.tsv`、`data/packs/acg-keep-both.tsv` | 「讓詞包名字排第一」的詞包名字（178 個），與「兩種寫法都留」的詞和讀音；詞取自詞包。建置輸入與驗收清單 | **CC BY-SA 4.0** | Wikipedia 貢獻者 |
 | `data/packs/acg-removed.tsv`、`data/packs/acg-counts.tsv`、`data/packs/acg-yield.tsv` | 從詞包拿掉的已出貨詞與理由、詞包詞在模型裡的次數、詞包詞在某讀音上讓出第一名的清單；詞取自詞包。建置輸入與驗收清單 | **CC BY-SA 4.0** | Wikipedia 貢獻者 |
+| `data/zhiyi-corpus.txt` | 專案為語境選字編寫的繁體中文合成語料，編入 Rust 核心 | Apache-2.0 | Zhiyi Bopomo 專案，與上游詞庫和模型分開授權 |
+| `data/packs/zhiyi-bopomo-terms.tsv` | `tools/zhiyi_bopomo_terms.py` 從 [VS Code 繁體中文翻譯](https://github.com/microsoft/vscode-loc/tree/c5fead91906ffa561c9d217230da3217530f57bb/i18n/vscode-language-pack-zh-hant) 統計的詞對，編入共用 Rust 核心 | MIT（全文 `LICENSES/vscode-loc-MIT.txt`） | Microsoft Corporation，衍生方式見 `ZHIYI-BOPOMO-NOTICE.txt` |
 | `data/packs/it-add.tsv`、`data/packs/it-sources.tsv`、`data/packs/it.json` | 由 `tools/build_it_pack.py` 產生，只收詞（字串）與讀音，不收定義或說明。來源：(1) 國家教育研究院「電子計算機學術名詞」（data.gov.tw 資料集 15416）的中文名稱（過維基詞頻門檻）與「兩岸對照名詞—計算機學術名詞」（資料集 15275）的中文名稱；(2) 中文維基百科 `Module:CGroup/IT`、`Module:CGroup/Electronics` 的 zh-tw 值，以及 AI 相關分類（人工智能、机器学习、大型语言模型、自然語言處理、深度学习、人工神经网络、生成式人工智能、计算机视觉，往下兩層）的條目標題（過詞頻門檻與 Wikidata 專有名詞過濾）；(3) `it-manual.tsv`。每個詞的來源在 `it-sources.tsv`；`it.json` 記版號、各來源與計數檔的雜湊、各條規則擋下的數量。原始下載不進 repo。`it-add.tsv` 隨 App 內附，設定裡可開關 | **CC BY-SA 4.0**；國家教育研究院的資料依政府資料開放授權條款 (Open Government Data License) 釋出，提供機關：國家教育研究院（https://data.gov.tw/license ） | Wikipedia 貢獻者；國家教育研究院。標示寫進 App 的 `Resources/LICENSES/CC-BY-SA-4.0-attribution.txt` |
 | `data/packs/it-manual.tsv` | 手寫的資訊與 AI 詞（詞、類別、備註、另外的讀音選填），建置輸入 | CC0（專案自己的條目） | — |
 | `data/packs/it-collisions.tsv` | 同音衝突的處置（讀音、保留的詞、排除的詞、理由）；詞取自詞包，建置輸入 | CC BY-SA 4.0（併入詞包後和詞包一致） | Wikipedia 貢獻者 |
@@ -127,7 +130,7 @@ Windows 安裝程式裝在 `C:\Program Files\Shanjie\`。檔案本身和 macOS A
 | `data\lexicon\` | `mcbpmf-data.txt`、`overlay-add.tsv`、`sandhi-add.tsv`、`names-add.tsv`、`lexicon-core.sjlx`、`predidx-core.sjpi`、`demote.tsv`、`variant-order.tsv`、`std-exempt.tsv`、`rerank-protect.tsv`、`word-boost.tsv`、`digits.tsv`、`mixed-words.tsv` | 各檔的列在「詞庫與詞包」 |
 | `data\packs\` | `acg-add.tsv`、`acg-sources.tsv`、`acg.json`、`quotes-add.tsv`、`quotes.json`、`it-add.tsv`、`it-sources.tsv`、`it.json`、`meme-add.tsv`、`meme-sources.tsv`、`meme.json`、`beauty-add.tsv`、`beauty-sources.tsv`、`beauty.json` | 各檔的列在「詞庫與詞包」 |
 | `data\lm\` | `bigram.sjlm`、`classes.sjc`、`kn.sjkn`、`trigram.sjt3`、`trigram-chat.sjt3`、`tinylm.sjtl`、`colloquial.sjlm` | 各檔的列在「模型檔」 |
-| `LICENSES\` | `McBopomofo-MIT.txt`、`data.md`（本檔，原樣）、`name-suggestion-index-BSD-3-Clause.txt`、`colloquial-attribution.tsv`、`MOE-dict-revised-terms.txt`、`MOE-dict-concised-terms.txt`、`CC-BY-SA-4.0-attribution.txt` | 同 macOS App 的 `Resources/LICENSES/` 裡同名的檔 |
+| `LICENSES\` | `McBopomofo-MIT.txt`、`vscode-loc-MIT.txt`、`ZHIYI-BOPOMO-NOTICE.txt`、`data.md`（本檔，原樣）、`name-suggestion-index-BSD-3-Clause.txt`、`colloquial-attribution.tsv`、`MOE-dict-revised-terms.txt`、`MOE-dict-concised-terms.txt`、`CC-BY-SA-4.0-attribution.txt` | 同 macOS App 的 `Resources/LICENSES/` 裡同名的檔 |
 
 - `LICENSES\CC-BY-SA-4.0-attribution.txt` 在建置時產生（`scripts/windows/build-msi.ps1`）：內容是 `scripts/build-app.sh` 寫同名檔的那一段，保留迷因詞包的三個檔名與 `packs/meme-add.tsv:` 署名段落，只拿掉 Windows 版未帶的 `english.tsv`，其餘的檔案清單與各來源的署名和 macOS App 相同；另加一段，點名靜態連結進 DLL 與 exe 的 Rust 套件（`windows`、`windows-core`、`windows-sys` 與它們用到的其他 `windows-*` 套件、標準函式庫，MIT 或 Apache-2.0）；最後接 name-suggestion-index 的聲明全文。
 - 和 macOS App 的差別：五個詞包完整與 macOS App 相同；沒有 `english.tsv`（Windows 版的常駐程序不開英文比較）、沒有 Sparkle 的授權檔（Windows 版沒有 Sparkle）。

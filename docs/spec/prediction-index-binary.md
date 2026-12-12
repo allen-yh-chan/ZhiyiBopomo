@@ -1,4 +1,5 @@
 # 預測索引主詞庫部分的預編譯檔（`predidx-core.sjpi`，格式 `SJPI0001`）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 預測索引的主詞庫部分（`IndexCore`，`docs/spec/prediction.md` §3）有三張大表：`ents`、`rd_to_lex`、`by_prefix`。這個檔把它們預先建好，執行時唯讀映射、就地讀，不在 heap 建。程式在 `core/src/predidx.rs`；讀音鍵 `key_pool` 的映射視圖是同一片工作，寫在 §8。
 
@@ -115,7 +116,7 @@ target/release/shanjie-eval predidx build --lexicon "$D" --lm data/lm/bigram.sjl
 **打包**：App 與 Windows 安裝程式都帶 `predidx-core.sjpi`，放在和 `lexicon-core.sjlx` 相同的詞庫資料夾（App 的 `Contents/Resources`，Windows 的 `data\lexicon\`）。這個檔綁定 `.sjlx` 與出貨的 `bigram.sjlm`，所以建檔一律在同一份 `.sjlx` 之後、用核對過 `data/bigram.sjlm.sha256` 的 `data/lm/bigram.sjlm`：
 - `scripts/build-app.sh`：`lexbin build` 之後從 `Resources` 的複本與 `data/lm/bigram.sjlm`（腳本前面已核對雜湊）建 `Resources/predidx-core.sjpi`，署名檔第一段列出它。`scripts/check-app.sh` 要求它存在，核對 `data/lm/bigram.sjlm` 的雜湊，從 repo 的 `data/lexicon` 重建 `.sjlx` 再建 `.sjpi`，和 bundle 裡的逐位元組比對，不同就失敗。
 - `scripts/windows/build-msi.ps1 binaries`：核對 `data\lm\bigram.sjlm`（缺檔或不符就停），把 `data\lexicon` 與剛建的 `.sjlx` 複製成暫存資料夾來建 `<dir>\bin\predidx-core.sjpi`；`windows/installer/shanjie.wxs` 的 `CLexPredidx` 裝它；`scripts/windows/check-msi.ps1` 要求它存在、重建比對、署名檔列出它。
-- `macos/Tests/ShanjieKitTests/Support.swift`：測試的資源資料夾每個測試行程建一次（`target/swift-tests/lexicon/`），建不出來時測試以 `lexiconBinProblem` 失敗，不略過。
+- `macos/Tests/ShanjieKitTests/Support.swift`：每個測試行程各建立一次詞庫與預測索引，並共用 `target/swift-tests/lexicon/`。`prepareLexiconLinks` 只在檢查、建立及更新相對符號連結期間鎖住目錄，遇到一般檔案就失敗並保留原檔。釋放鎖後才執行 CLI 建置。建不出來時測試以 `lexiconBinProblem` 失敗，不略過。並行與原檔保護測試見 `TestDataLinkTests.swift`。
 - CI 與發版：每個建 App 或 MSI 的 job 都先跑 `scripts/fetch-models.sh`（`release.yml` 的 macOS `build` job 是自己的一份下載加 `shasum -c data/bigram.sjlm.sha256`），雜湊不符就在建檔前失敗。
 
 ## 6. 評測工具的入口

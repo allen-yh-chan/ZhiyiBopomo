@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import os
 import ShanjieKit
@@ -10,7 +11,7 @@ import UserNotifications
 /// notification center.
 @MainActor
 final class UpdateNotifier: NSObject, UNUserNotificationCenterDelegate {
-    private static let log = Logger(subsystem: "com.nyanako.inputmethod.shanjie", category: "notify")
+    private nonisolated static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.nyanako.inputmethod.shanjie", category: "notify")
     /// One identifier: each day's notification replaces the previous one, so Notification Center keeps a single entry.
     nonisolated static let identifier = "update-available"
 

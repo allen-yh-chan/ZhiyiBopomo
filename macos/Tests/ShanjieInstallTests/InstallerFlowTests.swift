@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import ShanjieInstall
 import XCTest
 
@@ -59,6 +60,16 @@ final class InstallerFlowTests: XCTestCase {
         // The input method itself, a leftover mode of an earlier version, then the one mode.
         let listed: [(modeID: String?, selectable: Bool)] = [(nil, false), ("\(id).standard", true), ("\(id).zhuyin", true)]
         XCTAssertEqual(InstallerFlow.modeIndex(listed, bundleID: id), 2)
+    }
+
+    func testZhiyiBopomoRequiresItsOwnEnabledMode() {
+        let id = "org.zhiyibopomo.inputmethod.zhiyi"
+        let other = "com.nyanako.inputmethod.shanjie.zhuyin"
+        XCTAssertFalse(Registration.accepted(enabledModeIDs: [nil, other], bundleID: id))
+        XCTAssertFalse(Registration.accepted(enabledModeIDs: ["\(id).zhuyin"], bundleID: id))
+        XCTAssertTrue(Registration.accepted(enabledModeIDs: [nil, "\(id).zhuyin"], bundleID: id))
+        let sources: [(modeID: String?, selectable: Bool)] = [(other, true), (nil, false), ("\(id).zhuyin", true)]
+        XCTAssertEqual(InstallerFlow.modeIndex(sources, bundleID: id), 2)
     }
 
     /// In-memory preferences: nothing reaches cfprefsd or ~/Library/Preferences.
