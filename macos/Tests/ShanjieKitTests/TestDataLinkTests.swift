@@ -30,7 +30,11 @@ final class TestDataLinkTests: XCTestCase {
         defer { try? fm.removeItem(at: dir) }
         let file = dir.appendingPathComponent("sample.tsv")
         try Data("keep".utf8).write(to: file)
-        XCTAssertThrowsError(try TestData.prepareLexiconLinks(in: dir, names: [file.lastPathComponent]))
+        XCTAssertThrowsError(try TestData.prepareLexiconLinks(in: dir, names: [file.lastPathComponent])) { error in
+            let existingFile = error as NSError
+            XCTAssertEqual(existingFile.domain, NSCocoaErrorDomain)
+            XCTAssertEqual(existingFile.code, NSFileWriteFileExistsError)
+        }
         XCTAssertEqual(try Data(contentsOf: file), Data("keep".utf8))
     }
 }

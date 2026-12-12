@@ -469,6 +469,29 @@ fn space_at_english_and_digit_boundaries_follows_selection_direction() {
 }
 
 #[test]
+fn forward_selection_preserves_english_writings_and_ascii_space() {
+    use core::engine::MOD_SHIFT;
+    let (_guard, mut e) = engine(Profile::Chat, false);
+    e.set_english(true).unwrap();
+    e.set_forward_selection(true);
+    e.key(Key::ch('w', MOD_SHIFT)).unwrap();
+    for c in "indows".chars() {
+        e.key(Key::ch(c, 0)).unwrap();
+    }
+    e.key(Key::new(KeyKind::Space)).unwrap();
+    assert_eq!(type_reading(&mut e, "ㄏㄣˇ ㄏㄠˇ").preedit, "Windows很好");
+    assert_eq!(e.key(Key::new(KeyKind::Home)).unwrap().cursor_utf16, 0);
+    let writings = e.key(Key::new(KeyKind::Down)).unwrap();
+    assert_eq!(writings.candidates, ["Windows", "windows", "WINDOWS"]);
+    e.key(Key::new(KeyKind::Esc)).unwrap();
+    assert_eq!(e.key(Key::new(KeyKind::Right)).unwrap().cursor_utf16, 7);
+    e.set_ascii(true).unwrap();
+    let space = e.key(Key::new(KeyKind::Space)).unwrap();
+    assert_eq!(space.preedit, "Windows 很好");
+    assert!(space.candidates.is_empty());
+}
+
+#[test]
 fn digit_window_at_end_excludes_predictions_only_for_forward_selection() {
     let (_guard, mut e) = engine(Profile::Chat, false);
     e.set_english(true).unwrap();

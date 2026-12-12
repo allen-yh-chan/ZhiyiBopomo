@@ -6712,7 +6712,7 @@ impl Engine {
     /// when `anchor_start` is `None`, or starting at `start` rightward when `anchor_start` is `Some(start)`.
     /// Punctuation bounds the run; an empty run lists nothing, so space and down are ignored.
     ///
-    /// docs/spec/prediction.md §5: `rows` is the prediction row shown before this key; the lexicon window lists its items first.
+    /// docs/spec/prediction.md §5: `rows` contains only the predictions eligible for this window. It can be empty even when the row was visible.
     fn open_candidates_with_anchor(&mut self, rows: Vec<Pred>, anchor_start: Option<usize>, max_l_cap: Option<usize>) {
         let a = self.cursor;
         let avail = self.avail_for(anchor_start);
