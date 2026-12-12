@@ -5,19 +5,21 @@
 
 Zhiyi is a Traditional Chinese Zhuyin input method for Apple Silicon Macs. It ranks homophones locally as you type and lets you correct a word from its first character.
 
-## Why build Zhiyi when BopoMola already exists?
+## Why we built Zhiyi
+
+Zhiyi builds on [BopoMola v1.1.0](https://github.com/Nanako0129/BopoMola/tree/v1.1.0). We thank Nanako0129 and everyone who contributed to BopoMola for sharing their Zhuyin decoder, dictionaries and on-device language model, 會意. Their work lets us focus on small frustrations we encounter in everyday typing.
 
 > 新增一筆**待辦**，**代辦**護照。
 
-The same keystrokes spell both bold words. The first means a to-do item. The second means handling an application for someone else. Once you type 護照 (passport), the second clause needs its own interpretation, even if the first choice was correct.
+The same keystrokes spell both bold words. The first means a to-do item. The second means handling an application for someone else. When you type 護照 (passport), we want Zhiyi to use that clue to pick 代辦 while keeping 待辦 in the first clause.
 
-[BopoMola](https://github.com/Nanako0129/BopoMola/tree/v1.1.0) provides the Rust decoder, dictionary lookup and on-device language model 會意. Zhiyi builds on that foundation to focus on three parts of everyday typing.
+We want to make three things easier.
 
 - **Revise a composition as the meaning emerges.** Adding 公司 to 還有哪些待辦 can turn the phrase into 還有哪些代辦公司, a question about agencies. Committed text stays intact.
 - **Correct from the start of a word.** In the style of Yahoo! KeyKey, place the caret before 待 in 還有哪些▏待辦 to choose a different word.
 - **Remember a choice in context.** A confirmed choice can influence future rankings on this Mac while leaving the rest of the sentence open to correction.
 
-Zhiyi is an independently maintained derivative of BopoMola v1.1.0. Each project sets its own direction. The Mac version of Zhiyi will use its own bundle identifier and stay separate from BopoMola’s update channel.
+Zhiyi is an independently maintained derivative. The Mac version of Zhiyi will use its own bundle identifier and stay separate from BopoMola's update channel.
 
 ## Development status
 
