@@ -46,14 +46,14 @@ make zhiyi-bopomo-check
 ```
 
 1. **Try it first.** Open `build/知意注音試打.app` and click a sample or start typing. The trial leaves your system input sources unchanged.
-2. **Install.** Double-click `build/安裝知意注音.command`. If Zhiyi is missing from the enabled sources, go to System Settings → Keyboard → Text Input → Edit, click **+**, then choose **Chinese, Traditional → Zhiyi Bopomo**.
+2. **Install.** Double-click `build/安裝知意注音.command`. A fresh install uses `知意注音.app`. Updates keep the installed name, including `Zhiyi Bopomo.app`. If Zhiyi is missing from the enabled sources, go to System Settings → Keyboard → Text Input → Edit, click **+**, then choose **Chinese, Traditional → Zhiyi Bopomo**.
 3. **Verify real input.** In a blank TextEdit document, turn off uppercase lock and press Control–Space to switch to Zhiyi. Press the physical number-row key `2` to see ㄉ, then type `u4u4wu6` to get 第一題.
 
 See [switching input sources](ZhiyiBopomo.md#中英切換與圖示), [typing examples](ZhiyiBopomo.md#實機試打), [updating](ZhiyiBopomo.md#更新與輸入來源) and [learning data and recovery](ZhiyiBopomo.md#選字記憶與版本復原) in the Traditional Chinese guide.
 
 ## If an app switches back to ABC
 
-If switching fails everywhere, turn off Caps Lock and leave any password field. If you previously used an older Zhiyi build, run `swift scripts/zhiyi-registration.swift`. Only if it reports `LEGACY_BUNDLE`, run `swift scripts/zhiyi-registration.swift --repair`. Select Zhiyi and press the number-row `2` to check for ㄉ. See the [registration notes](ZhiyiBopomo.md#新舊識別碼混用).
+If switching fails everywhere, turn off Caps Lock and leave any password field. If you see 知 but still get digits, [check the input mode and Secure Event Input](ZhiyiBopomo.md#選單是知但仍輸出數字) before attempting any repair. If you previously used an older Zhiyi build, run `swift scripts/zhiyi-registration.swift`. Only if it reports `LEGACY_BUNDLE`, run `swift scripts/zhiyi-registration.swift --repair`. Select Zhiyi and press the number-row `2` to check for ㄉ. See the [registration notes](ZhiyiBopomo.md#新舊識別碼混用).
 
 If TextEdit works, focus a text field in each affected app and leave it running. From the project root, run this read-only check with the names of the processes you want to inspect.
 
@@ -61,7 +61,11 @@ If TextEdit works, focus a text field in each affected app and leave it running.
 python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 ```
 
-If the shared catalog shows `CURRENT` but an app shows `LEGACY_ONLY`, save your work, quit that app with ⌘Q and reopen it. `UNKNOWN` means the tool could not verify the loaded catalog. Try typing in the app’s search field. Leave its caches intact.
+If the **shared** catalog shows `STALE_PATH`, check [the installed location](ZhiyiBopomo.md#更新與輸入來源) and your enabled input sources. Save your work, sign out and back in, then run the check again. Leave both the shared catalog and the per-app files in place.
+
+If the shared catalog shows `CURRENT` but an app shows `LEGACY_ONLY` or `STALE_PATH` (the old app location), save your work, quit that app with ⌘Q and reopen it. `UNKNOWN` means the tool could not verify the loaded catalog. Try typing in the app’s search field. Leave its caches intact.
+
+If A or 知 is missing from the menu bar, open System Settings → Keyboard and run `python3 -B tools/zhiyi_input_check.py KeyboardSettings TextInputMenuAgent`. Check [the input menu troubleshooting steps](ZhiyiBopomo.md#選單列沒有-a-或知) before changing any files.
 
 If the issue persists, follow the [keyboard catalog troubleshooting guide](ZhiyiBopomo.md#只有部分-app-能打注音). Routine updates retain the same identifier and should not require clearing caches.
 

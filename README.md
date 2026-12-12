@@ -46,14 +46,16 @@ make zhiyi-bopomo-check
 ```
 
 1. **免安裝試打**　開啟 `build/知意注音試打.app`，點選例句或直接打字。試打視窗不會更改系統輸入來源。
-2. **安裝**　雙擊 `build/安裝知意注音.command`。若尚未啟用，到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文 → 知意注音」。英文介面顯示 **Zhiyi Bopomo**。
+2. **安裝**　雙擊 `build/安裝知意注音.command`。首次安裝使用 `知意注音.app`，更新沿用現有檔名，包含 `Zhiyi Bopomo.app`。若尚未啟用，到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文 → 知意注音」。英文介面顯示 **Zhiyi Bopomo**。
 3. **確認能組字**　開啟「文字編輯」空白文件，關閉大寫鎖定，按 Control＋空白鍵切到知意。用實體鍵盤按上排的 `2`，確認出現「ㄉ」，再按 `u4u4wu6`，確認出現「第一題」。
 
 [中英切換與圖示](ZhiyiBopomo.md#中英切換與圖示) · [更多試打例句](ZhiyiBopomo.md#實機試打) · [更新與輸入來源](ZhiyiBopomo.md#更新與輸入來源) · [選字記憶與版本復原](ZhiyiBopomo.md#選字記憶與版本復原)
 
 ## 切到知意又跳回 ABC
 
-若每個 App 都切不過去，先關閉大寫鎖定並離開密碼欄。曾安裝舊版知意的 Mac，可執行 `swift scripts/zhiyi-registration.swift` 檢查系統登錄。只有顯示 `LEGACY_BUNDLE` 時才執行 `swift scripts/zhiyi-registration.swift --repair`，再切回知意，按數字列的 `2` 確認出現「ㄉ」。詳見[新舊識別碼混用](ZhiyiBopomo.md#新舊識別碼混用)。
+若選單列沒有 A 或知，先看[鍵盤設定與安裝路徑排查](ZhiyiBopomo.md#選單列沒有-a-或知)。
+
+若每個 App 都切不過去，先關閉大寫鎖定並離開密碼欄。選單是「知」卻輸出數字時，請先[檢查安全輸入及組字狀態](ZhiyiBopomo.md#選單是知但仍輸出數字)。曾安裝舊版知意的 Mac，可執行 `swift scripts/zhiyi-registration.swift` 檢查系統登錄。只有顯示 `LEGACY_BUNDLE` 時才執行 `swift scripts/zhiyi-registration.swift --repair`，再切回知意，按數字列的 `2` 確認出現「ㄉ」。詳見[新舊識別碼混用](ZhiyiBopomo.md#新舊識別碼混用)。
 
 若「文字編輯」能打中文，但其他 App 不行，先點進受影響 App 的文字欄位，讓它保持執行。從專案根目錄執行唯讀檢查，可將參數換成其他程序名稱。
 
@@ -61,7 +63,9 @@ make zhiyi-bopomo-check
 python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 ```
 
-若共用清單是 `CURRENT`，個別 App 是 `LEGACY_ONLY`，先儲存工作，按 ⌘Q 完全結束該 App 再重開。若看到 `UNKNOWN`，工具無法確認當下載入的清單。請先回到該 App 的搜尋欄實際試打，勿據此清除快取。
+若系統共用清單是 `STALE_PATH`，先核對[知意安裝位置](ZhiyiBopomo.md#更新與輸入來源)和輸入方式。儲存工作、登出再登入後重查。勿移動共用清單，也先保留各 App 的鍵盤檔。
+
+若共用清單是 `CURRENT`，個別 App 是 `LEGACY_ONLY` 或 `STALE_PATH`（仍指向舊位置），先儲存工作，按 ⌘Q 完全結束該 App 再重開。若看到 `UNKNOWN`，工具無法確認當下載入的清單。請先回到該 App 的搜尋欄實際試打，勿據此清除快取。
 
 若仍未恢復，依[鍵盤清單檢查與實機修復紀錄](ZhiyiBopomo.md#只有部分-app-能打注音)處理。一般更新沿用知意的識別碼，無須例行清除快取。
 

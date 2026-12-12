@@ -43,13 +43,36 @@ private func observedRegistration() -> Registration {
     })
 }
 
+private func installedApp(in directory: URL) -> URL? {
+    let fm = FileManager.default
+    // Listing also detects dangling links, which fileExists would skip.
+    guard directory.resolvingSymlinksInPath().path == directory.path,
+          let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return nil }
+    let matches = names.filter { $0 == "知意注音.app" || $0 == "Zhiyi Bopomo.app" }
+    guard matches.count == 1, let name = matches.first else { return nil }
+    let app = directory.appendingPathComponent(name)
+    guard let info = try? fm.attributesOfItem(atPath: app.path),
+          info[.type] as? FileAttributeType == .typeDirectory else { return nil }
+    return app
+}
+
 private func repair() throws {
-    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Input Methods/知意注音.app")
-    guard !IsSecureEventInputEnabled(), url.resolvingSymlinksInPath().path == url.path,
-          let bundle = Bundle(url: url), bundle.bundleIdentifier == current,
-          let modes = bundle.object(forInfoDictionaryKey: "ComponentInputModeDict") as? [String: Any],
+    let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Input Methods")
+    guard !IsSecureEventInputEnabled() else {
+        print("安全輸入仍在使用中。請離開密碼欄，完成或取消登入後再試。")
+        exit(2)
+    }
+    guard let url = installedApp(in: directory) else {
+        print("請確認目前帳號只安裝一份知意注音（知意注音.app 或 Zhiyi Bopomo.app），且不是連結。詳見 ZhiyiBopomo.md「更新與輸入來源」。")
+        exit(2)
+    }
+    guard let bundle = Bundle(url: url), bundle.bundleIdentifier == current else {
+        print("安裝包的識別碼不符或無法讀取。請核對版本及來源，保留原檔。")
+        exit(2)
+    }
+    guard let modes = bundle.object(forInfoDictionaryKey: "ComponentInputModeDict") as? [String: Any],
           (modes["tsInputModeListKey"] as? [String: Any])?[mode] != nil else {
-        print("請離開密碼欄位，並確認目前帳號已安裝知意注音。")
+        print("安裝包缺少知意注音模式。請檢查安裝包是否完整，再嘗試登錄。")
         exit(2)
     }
     let verify = Process()
@@ -57,7 +80,8 @@ private func repair() throws {
     verify.arguments = ["--verify", "--deep", "--strict", url.path]
     try verify.run()
     verify.waitUntilExit()
-    guard verify.terminationStatus == 0, observedRegistration() == .mismatch else {
+    guard verify.terminationStatus == 0, !IsSecureEventInputEnabled(),
+          installedApp(in: directory)?.path == url.path, observedRegistration() == .mismatch else {
         print("簽章檢查未通過或登錄狀態已改變，未重新註冊。")
         exit(2)
     }
@@ -69,7 +93,36 @@ private func repair() throws {
     RunLoop.current.run(until: Date().addingTimeInterval(0.8))
 }
 
-private func selfTest() {
+private func testInstalledPath() throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: dir) }
+    let chinese = dir.appendingPathComponent("知意注音.app")
+    let english = dir.appendingPathComponent("Zhiyi Bopomo.app")
+    precondition(installedApp(in: dir) == nil)
+    try fm.createDirectory(at: chinese, withIntermediateDirectories: false)
+    precondition(installedApp(in: dir)?.path == chinese.path)
+    try fm.createDirectory(at: english, withIntermediateDirectories: false)
+    precondition(installedApp(in: dir) == nil)
+    try fm.removeItem(at: chinese)
+    precondition(installedApp(in: dir)?.path == english.path)
+    let alias = dir.appendingPathComponent("alias")
+    try fm.createSymbolicLink(at: alias, withDestinationURL: dir)
+    precondition(installedApp(in: alias) == nil)
+    try fm.createSymbolicLink(at: chinese, withDestinationURL: dir.appendingPathComponent("missing"))
+    precondition(installedApp(in: dir) == nil)
+    try fm.removeItem(at: chinese)
+    try fm.removeItem(at: english)
+    try Data().write(to: english)
+    precondition(installedApp(in: dir) == nil)
+    try fm.removeItem(at: english)
+    try fm.createSymbolicLink(at: english, withDestinationURL: dir)
+    precondition(installedApp(in: dir) == nil)
+}
+
+private func selfTest() throws {
+    try testInstalledPath()
     let parent = Source(bundle: current, inputMode: nil, enabled: true)
     let valid = Source(bundle: current, inputMode: mode, enabled: true)
     let stale = Source(bundle: previous, inputMode: mode, enabled: true)
@@ -84,7 +137,7 @@ private func selfTest() {
 
 switch Array(CommandLine.arguments.dropFirst()) {
 case ["--self-test"]:
-    selfTest()
+    try selfTest()
 case [], ["--repair"]:
     guard getuid() != 0 else { print("請用目前登入的帳號執行。"); exit(2) }
     var status = observedRegistration()

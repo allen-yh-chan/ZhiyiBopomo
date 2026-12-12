@@ -3,6 +3,8 @@
 
 知意的建置會先移除輸出目錄內同名的舊 App，再產生 `知意注音.app`，避免把舊執行檔一起簽入。輸入法、試打版與安裝程式的 `Resources/LICENSES/` 都附上 `vscode-loc-MIT.txt` 和 `ZHIYI-BOPOMO-NOTICE.txt`。這項清理只作用於建置產物。
 
+知意的 [安裝指令](../../scripts/install-ime.sh) 和 [登錄檢查](../../scripts/zhiyi-registration.swift) 只辨認目前帳號 `~/Library/Input Methods/` 下的 `知意注音.app` 和 `Zhiyi Bopomo.app`。首次安裝預設中文檔名。已有一份就沿用原位置，兩份並存或遇到連結時停止。安裝時只接受現行識別碼或知意的舊識別碼 `org.contextzhuyin.inputmethod.zhiyi` 作為升級對象，輪替既有的 `.zhiyibopomo-previous` 備份前也核對其識別碼。修復登錄則要求現行識別碼、模式和有效簽章。一般更新不移動任何 App 的鍵盤快取。共用清單為 `STALE_PATH` 時保留所有清單，依[診斷結果表](../../ZhiyiBopomo.md#只有部分-app-能打注音)核對安裝位置與輸入方式。識別碼正確仍可能遇到[舊路徑殘留](../../ZhiyiBopomo.md#選單列沒有-a-或知)。
+
 這份寫的是現在的行為。
 
 ## 1. 組成與信任模型

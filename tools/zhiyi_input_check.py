@@ -11,6 +11,34 @@ LEAF = "com.apple.IntlDataCache.le.kbdx"
 BUNDLE = "org.zhiyibopomo.inputmethod.zhiyi"
 
 
+def path_status(contains):
+    """Compare only exact catalog paths for this account. Do not infer from the display name."""
+    directory = Path.home() / "Library" / "Input Methods"
+    paths = [directory / name for name in ("知意注音.app", "Zhiyi Bopomo.app")]
+    recorded = [path for path in paths if contains(str(path) + "\0")]
+    if not recorded:
+        return "CURRENT"  # ID check only, as for catalogs without recognizable paths.
+    if len(recorded) != 1:
+        return "UNKNOWN"
+    try:
+        if not stat.S_ISDIR(directory.lstat().st_mode):
+            return "UNKNOWN"
+        installed = []
+        for path in paths:
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                return "UNKNOWN"
+            installed.append(path)
+    except OSError:
+        return "UNKNOWN"
+    if len(installed) != 1:
+        return "UNKNOWN"
+    return "CURRENT" if installed == recorded else "STALE_PATH"
+
+
 def catalog(root, path, identity=None):
     """Check only the shared catalog or its immediate per-app equivalent."""
     folder = path.parent
@@ -41,7 +69,7 @@ def catalog(root, path, identity=None):
 
     previous = contains("org.contextzhuyin.inputmethod.zhiyi")
     if contains(BUNDLE + ".zhuyin"):
-        return "MIXED" if previous else "CURRENT"
+        return "MIXED" if previous else path_status(contains)
     if not contains(BUNDLE) and (previous or contains("McBopomofo.app")):
         return "LEGACY_ONLY"
     return "UNKNOWN"
@@ -101,7 +129,10 @@ def main():
                 ok &= state == "CURRENT"
     except (OSError, subprocess.TimeoutExpired):
         parser.error("無法完成清單檢查，請確認系統工具及讀取權限。")
-    print("清單只供診斷。請在前景 App 關閉大寫鎖定，切到知意，按 2 確認組出「ㄉ」。")
+    if system == "STALE_PATH":
+        print("勿移動共用清單。先核對知意的安裝位置與輸入來源，儲存工作並登出再登入後重查。")
+    else:
+        print("清單只供診斷。請在前景 App 關閉大寫鎖定，切到知意，按 2 確認組出「ㄉ」。")
     return 0 if ok else 1
 
 

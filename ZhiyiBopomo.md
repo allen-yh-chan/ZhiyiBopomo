@@ -23,13 +23,35 @@ Zhiyi — Understands what you mean.
 1. 開啟專案下的 `build` 資料夾。雙擊 `安裝知意注音.command`，把同目錄的 `知意注音.app` 安裝到目前帳號的「資源庫 → Input Methods」。安裝程式會保留原有輸入方式，不會切換正在使用的鍵盤。
 2. 在「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文 → 知意注音」。英文介面顯示 **Chinese, Traditional → Zhiyi Bopomo**。若清單中沒看到，請在方便時儲存工作，登出再登入後重試。安裝指令回傳 3 表示系統尚未啟用，無須重新安裝。
 3. 從選單列的輸入法選單選擇知意，或在試打視窗按「切換系統輸入法至知意」。只有已啟用時才會出現按鈕，打開試打視窗本身不會切換。另開「文字編輯」空白文件，用標準大千鍵盤試打下表。第一聲用空白鍵結束音節。送出前想改字，把游標放在要改的字詞前面，按空白鍵或 ↓ 選字。按 Enter 送出。
-4. 移除時先換回另一個輸入法，從「輸入方式」移除知意注音，登出後將自己帳號 `~/Library/Input Methods/知意注音.app` 移到垃圾桶。要清除學習記憶可以先用選單中的「清除選字記憶…」。不必刪除其他輸入法。
+4. 移除時先換回另一個輸入法，從「輸入方式」移除知意注音，登出後到自己帳號的 `~/Library/Input Methods/`，確認知意的實際檔名（`知意注音.app` 或 `Zhiyi Bopomo.app`），只將要移除的那一份移到垃圾桶。要清除學習記憶可以先用選單中的「清除選字記憶…」。不必刪除其他輸入法。
 
 ### 中英切換與圖示
 
 只啟用知意和 ABC 時，按 **Control＋空白鍵** 在兩者之間切換。知意的選單列圖示為「知」，英文 ABC 用 macOS 內建的「A」圖示。若看不到，請到「系統設定 → 鍵盤 → 文字輸入 → 編輯 → 所有輸入方式」開啟「在選單列顯示輸入法選單」。
 
 同頁開啟「使用中／英鍵切換至 ABC」後，可短按中／英鍵（部分鍵盤標為 Caps Lock），長按則鎖定大寫。[Apple 的輸入方式說明](https://support.apple.com/zh-tw/guide/mac-help/mchl84525d76/mac)列有各種鍵盤的差異。若希望系統圖示一直對應目前語言，請保持知意的「單按 Shift 切換中英」關閉。Shift 只切換知意內部的輸入狀態，無法更換系統輸入來源。
+
+### 選單列沒有 A 或知
+
+先檢查[顯示輸入法選單](#中英切換與圖示)的設定，並確認「輸入方式」列出 ABC 和知意。若只看到 ABC，但 `swift scripts/zhiyi-registration.swift` 顯示 `CURRENT`，保持「系統設定 → 鍵盤」開啟，執行以下唯讀檢查。
+
+```sh
+python3 -B tools/zhiyi_input_check.py KeyboardSettings TextInputMenuAgent
+```
+
+曾有一台 Mac 在知意改名後遇到這個狀況。鍵盤設定的清單含新版識別碼，卻還指向已不存在的 App 路徑。若共用清單為 `CURRENT`、`KeyboardSettings` 為 `STALE_PATH`，先結束「系統設定」再開啟測試。仍有問題時，依[單一 App 的處理步驟](#只有部分-app-能打注音)核對並保留舊檔。該次只移開 `com.apple.Keyboard-Settings.extension` 的鍵盤清單，再重新啟動該帳號的 `TextInputMenuAgent`。重開設定後，ABC 和知意一起出現，使用者確認右上角 A／知可切換，實體按鍵 `2` 可組出「ㄉ」。此案例沒有重裝，也沒有更動其他 App 的清單。
+
+### 選單是知但仍輸出數字
+
+先離開密碼欄，確認大寫鎖定已關，並在原本出錯的 App 開一個空白欄位。若啟用「單按 Shift 切換中英」，也請確認知意內部處於中文模式。當登錄與鍵盤清單都顯示 `CURRENT`，卻在多個 App 都打不出注音時，可用這項唯讀檢查確認 [macOS 安全輸入](https://developer.apple.com/library/archive/technotes/tn2150/_index.html)的狀態。
+
+```sh
+swift -e 'import Carbon; print(IsSecureEventInputEnabled())'
+```
+
+`true` 表示此刻有程式使用安全輸入。輸入密碼時屬正常情形。若已經離開密碼欄且仍持續為 `true`，先完成登入或取消相關對話框，再回到原 App 重測。確認是哪個程式仍占用時，先存好工作，正常結束該程式後比對並重新開啟。保留系統的安全保護。若為 `false` 或仍有問題，接著檢查[個別 App 實際載入的鍵盤清單](#只有部分-app-能打注音)。不要僅依安全輸入狀態重新註冊知意。
+
+實機曾遇到 Chrome 在背景仍持有安全輸入，開新分頁後 Herdr 的數字列 `2` 仍印出數字。Chrome 結束後，安全輸入回到 `false`，使用者確認 Herdr 的實體按鍵恢復「ㄉ」。重開 Chrome 後，另用空白原生欄位連續切換三次都能組字。這次未重裝或重啟知意。這個前後比對只能作為排查線索，無法單獨證明失效原因。
 
 ### 只有部分 App 能打注音
 
@@ -43,14 +65,19 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 [檢查工具](tools/zhiyi_input_check.py)用 `lsof` 核對程序開啟的檔案、裝置編號與 inode，再比對 macOS 共用清單與各 App 的 `com.apple.IntlDataCache.le.kbdx`。它不會關閉 App、讀取輸入內容或更改設定。快取格式可能隨 macOS 版本改變，檢查結果只作為排查線索。
 
+先看第一行「系統共用清單」。共用清單為 `CURRENT` 時才依個別 App 的結果處理。
+
 | 檢查結果 | 下一步 |
 |---|---|
-| 共用與 App 都是 `CURRENT` | 清單含知意模式。用 Control＋空白鍵來回切換並實際試打。若失敗，確認焦點、大寫鎖定、是否為密碼欄位及該 App 的輸入偏好。 |
+| 共用為 `STALE_PATH` | 共用清單指向知意的舊路徑。先確認[實際安裝位置](#更新與輸入來源)及「系統設定 → 鍵盤 → 輸入方式」，儲存工作後登出再登入，重跑檢查。**勿移動共用清單**，也先保留各 App 的檔案。若仍未恢復，核對下方的系統登錄。 |
+| 共用為 `LEGACY_ONLY` 或 `UNKNOWN` | 先核對安裝與啟用狀態，確認檢查工具可讀取清單，再檢查[系統登錄](#新舊識別碼混用)。保留原檔。 |
+| 共用與 App 都是 `CURRENT` | 清單含知意模式。若格式中找不到可辨認的安裝路徑，這項結果只代表識別碼吻合。用 Control＋空白鍵來回切換並實際試打。若失敗，確認焦點、大寫鎖定、是否為密碼欄位及該 App 的輸入偏好。 |
 | 共用為 `CURRENT`，App 為 `LEGACY_ONLY` | 該 App 的清單有小麥或舊版知意，缺少現行知意。先儲存工作，用 ⌘Q 完全結束該 App，重開後重跑檢查。 |
+| 共用為 `CURRENT`，App 為 `STALE_PATH` | 這份清單記錄另一個已不存在的知意路徑。先確認實際安裝位置，儲存工作後完全結束該 App，再開啟重測。 |
 | 共用為 `MIXED` | 清單同時含新舊識別碼，依[新舊識別碼混用](#新舊識別碼混用)核對輸入模式實際所屬的程式。 |
-| `UNKNOWN`、單一 App `MIXED` 或共用清單缺少知意 | 先確認輸入來源、程序名稱及前景焦點。程序未開、檔案已替換或格式未知都可能造成判斷不明，勿據此清除快取。 |
+| 共用為 `CURRENT`，App 為 `UNKNOWN` 或 `MIXED` | 先確認輸入來源、程序名稱及前景焦點。程序未開、檔案已替換或格式未知都可能造成判斷不明，勿據此清除快取。 |
 
-若重開後仍是「共用 `CURRENT`、單一 App `LEGACY_ONLY`」，先取得使用者同意，讓使用者存好草稿。正常結束該 App 後，只備份、移開該 App 的舊鍵盤檔。以 LINE 為例，先用 `getconf DARWIN_USER_CACHE_DIR` 取得快取根目錄，再比對工具列出的 `jp.naver.line.mac/com.apple.IntlDataCache.le.kbdx`。遇到 `shared`、不明路徑或符號連結就停止。保留可還原的原檔，切勿清空整個目錄、覆寫共用清單、刪除偏好或選字記憶。
+若重開後仍是「共用 `CURRENT`、單一 App `LEGACY_ONLY` 或 `STALE_PATH`」，先取得使用者同意，讓使用者存好草稿。正常結束該 App 後，只備份、移開該 App 的舊鍵盤檔。以 LINE 為例，先用 `getconf DARWIN_USER_CACHE_DIR` 取得快取根目錄，再比對工具列出的 `jp.naver.line.mac/com.apple.IntlDataCache.le.kbdx`。遇到 `shared`、不明路徑或符號連結就停止。保留可還原的原檔，切勿清空整個目錄、覆寫共用清單、刪除偏好或選字記憶。
 
 重開 App 讓 macOS 自行重建，再跑檢查並在搜尋欄按 `2` 確認有「ㄉ」。切去其他 App 再切回來重試。按 Esc 取消組字，勿在聊天室或郵件送出測試文字。若重建失敗，保留備份和檢查結果，僅在該 App 結束且原位置空著時還原原檔。
 
@@ -71,6 +98,18 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 確認系統大寫鎖定已關閉，使用 Control＋空白鍵或選單切換，再在原本出錯的 App 空白欄位按數字列 `2`。知意收到 Caps Lock 旗標時會直通英數。要以實體鍵能組出「ㄉ」作為恢復依據。只看到 `CURRENT`、選單的「知」或模擬按鍵結果，都無法驗證該 App 的實體輸入。
 
 ### 更新與輸入來源
+
+初次安裝使用 `知意注音.app`。如果目前帳號已經使用 `Zhiyi Bopomo.app`，安裝程式會直接更新該位置。不要為了一般升級改名。
+
+**同時看到兩份知意**　安裝和重新註冊都會停止。先切到知意，在「活動監視器」搜尋 `ZhiyiBopomo`，按兩下程序並查看「打開的檔案和連接埠」的執行檔路徑，或在終端機執行以下唯讀指令。
+
+```sh
+ps -U "$(id -u)" -o comm= | grep -F '/Contents/MacOS/ZhiyiBopomo'
+```
+
+這只顯示正在執行的副本。兩份 App 可能共用識別碼，登錄檢查單憑識別碼無法辨識檔名。沒有唯一結果或無法確認哪一份可正常組字時，先保留兩份。確認後記下可用版本的路徑，切回 ABC，儲存工作，將另一份備份到 `Input Methods` 以外的目錄。登出再登入後重查並試打，保留可還原的備份。
+
+**安裝位置或備份遭占用**　若安裝器指出普通檔案、連結或不符的識別碼，在 Finder 按 ⇧⌘G 前往 `~/Library/Input Methods/`，按 ⇧⌘. 顯示隱藏項目。先備份並辨識該項目。若確認 `.zhiyibopomo-previous` 是上次中斷留下的殘缺備份，可將它移至其他備份目錄再試。保留來源不明的檔案與連結，請勿直接刪除。
 
 一般更新沿用安裝位置、輸入法識別碼 `org.zhiyibopomo.inputmethod.zhiyi` 和模式 `org.zhiyibopomo.inputmethod.zhiyi.zhuyin`。當 macOS 已列出並啟用本體和模式，且沒有需遷移的舊模式時，[註冊流程](macos/Sources/ShanjieInstall/Registration.swift)會跳過輸入來源的重新註冊與啟用。更新詞庫、模型或程式時應保留這些識別碼。安裝指令不會清除其他 App 的快取。
 
@@ -108,7 +147,7 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 知意把選字記憶存放在自己沙盒內的 `Library/Application Support/ZhiyiBopomo/learning.tsv`。試打視窗使用另一個識別碼 `org.zhiyibopomo.trial`，不會寫入這份記憶。請勿把個人選字檔放進專案或附在問題回報中。
 
-同一識別碼的版本可直接更新。若從使用不同識別碼的早期測試版升級，請先切至 ABC，保留舊版容器，確認新版能讀取偏好設定與選字記憶後再移除舊的輸入來源。安裝程式會把上次安裝的程式保留在 `~/Library/Input Methods/.zhiyibopomo-previous`，再次更新時會替換這份備份。
+同一識別碼的版本可直接更新。若從使用不同識別碼的早期測試版升級，請先切至 ABC，保留舊版容器，確認新版能讀取偏好設定與選字記憶後再移除舊的輸入來源。安裝程式會把上次安裝的程式保留在 `~/Library/Input Methods/.zhiyibopomo-previous`，更新時先核對既有備份的識別碼，符合現行或舊版知意才替換。若識別碼不符或無法讀取，先依[更新與輸入來源](#更新與輸入來源)排查。首次安裝不會輪替備份。
 
 ## 建置與檢查
 
