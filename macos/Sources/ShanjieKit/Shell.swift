@@ -673,6 +673,7 @@ public final class Shell {
     /// means always off; the stored value is neither read nor written.
     public let showsAbbreviation: Bool
     private let forwardSelection: Bool
+    private let contextModel: Bool
     /// What the app passes as `showsAbbreviation`: the switch is offered (default off), with the key-order composer, the fixed R3
     /// cuts and the mixed row of docs/spec/prediction.md §6. The macOS shell never turns the candidate length cap on (§7: iOS only).
     public static let shipsAbbreviation = true
@@ -1138,6 +1139,7 @@ public final class Shell {
                 punctuationNames: URL = PunctuationNames.systemURL,
                 showsAbbreviation: Bool = true,
                 forwardSelection: Bool = ZhiyiBopomo.isInputMethod,
+                contextModel: Bool = ZhiyiBopomo.isInputMethod,
                 spacingStore: SpacingStore,
                 itPackStore: ItPackStore = MemoryItPackStore(),
                 beautyPackStore: BeautyPackStore = MemoryBeautyPackStore(),
@@ -1154,6 +1156,7 @@ public final class Shell {
                 predRunner: PredRunner = QueuePredRunner()) {
         self.resources = resources
         self.forwardSelection = forwardSelection
+        self.contextModel = contextModel
         self.predictionAsyncStore = predictionAsyncStore
         self.predRunner = predRunner
         diag = DiagLog(store: diagLogStore)
@@ -1904,6 +1907,10 @@ public final class Shell {
         if forwardSelection {
             let code = e.setForwardSelection(true)
             if code != 0 { Log.shell.error("shanjie_engine_set_forward_selection failed, code \(code)") }
+        }
+        if contextModel {
+            let code = e.setContextModel(true)
+            if code != 0 { Log.shell.error("shanjie_engine_set_context_model failed, code \(code)") }
         }
         // Same for the candidate window's orientation (docs/spec/macos-shell.md §8.6.2).
         if case .failed(let c) = e.setCandidateVertical(candidateVertical) {

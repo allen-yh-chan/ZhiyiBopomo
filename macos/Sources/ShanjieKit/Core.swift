@@ -234,6 +234,8 @@ final class CoreEngine {
         return Self.take(shanjie_engine_set_prediction(handle, on ? 1 : 0, &out), out)
     }
 
+    func setContextModel(_ on: Bool) -> Int32 { shanjie_engine_set_context_model(handle, on ? 1 : 0) }
+
     func setForwardSelection(_ on: Bool) -> Int32 { shanjie_engine_set_forward_selection(handle, on ? 1 : 0) }
 
     /// docs/spec/macos-shell.md §8.6.2: the orientation of the candidate windows that open from now on (the core's

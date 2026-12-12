@@ -297,6 +297,8 @@ shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--
 
 ### 4.5 改選模擬 `--correct`
 
+知意的 `--context-model` 在逐鍵回放時啟用[語境模型](decoder.md#461-知意的語境模型)，摘要加上 `+context-model`。選字方向另由 `--from-start` 控制。評測腳本同時啟用兩者，對照組只開字首選字，見[擴充評測](../../eval/zhiyi-bopomo/README.md)。
+
 知意的 `--from-start` 使用字首選字，摘要標記為 `+from-start`。第一個不同的字在 i 時，從 j = i 開始往左找仍可涵蓋 i 的詞首。候選長度為 l 時，正解比對範圍為 `[j, j + l)`，選完游標移到 j + l。未給這個參數時使用下列詞尾選字規則。兩者共用改選次數上限、逐鍵成本和可修正性檢查。可用 `python3 tools/zhiyi_bopomo_bench.py --audit` 重現[知意回放及學習測試](../../eval/zhiyi-bopomo/README.md)。
 
 - 比對用寬鬆對照（`--strict` 時逐字）。顯示的文字與正解字數不同、或和組字區的音節數不同時不改選（一個音節對一個字才知道一次改選的範圍），記成改不了。打字中途已送出的部分不能再改，只改還在組字區的部分（和正解對應的那一段）；中途送出的字數和已完成音節數對不上時整列不改選。

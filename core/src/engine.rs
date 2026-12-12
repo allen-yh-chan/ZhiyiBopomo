@@ -10,7 +10,7 @@ use crate::predict::{
     Mode, Unit,
 };
 use crate::fuzzy::{FUZZY_ADJACENT, FUZZY_ALL, FUZZY_ONE_SYM};
-use crate::lm::{decode_segment_fuzzy, history, pool_order, rerank_pool, fuzzy_path, CappedLexicon, DecodedWord, Demote, End, Learn, Lm, Profile, RecurGrams, Scored, Scoring, Sinit, SinitLayer, WordBoost, WordBoostRow};
+use crate::lm::{decode_in_context, history, pool_order, rerank_pool, fuzzy_path, CappedLexicon, DecodedWord, Demote, End, Learn, Lm, Profile, RecurGrams, Scored, Scoring, Sinit, SinitLayer, WordBoost, WordBoostRow};
 use crate::trigram::TriMemo;
 use crate::digits::DigitTable;
 use crate::english_next::EnglishTable;
@@ -110,16 +110,32 @@ fn sinit_swap<'a>(best: &mut Vec<Scored<'a>>, lifted: &[Scored<'a>], pool: &mut 
 /// `sinit_swap`) with the n-gram scores `ng`: the manual mask with `cands[0]` (the decoder's first) as the base (`used`, the readings that path used, is
 /// asked for only when `manual` has words), each candidate's recurrence and optional IT evidence, and `lm::pool_order` of the
 /// three (empty: not reordered).
-fn pool_lists(cands: &[&str], ng: &[f64], used: impl FnOnce() -> Vec<String>, manual: &ManualSet, recur: Option<&RecurGrams>, mixed: Option<&str>, software_context: Option<(&str, &Lexicon)>) -> (Vec<bool>, Vec<f64>, Vec<usize>) {
+fn pool_lists(cands: &[&str], ng: &[f64], used: impl FnOnce() -> Vec<String>, manual: &ManualSet, recur: Option<&RecurGrams>, mixed: Option<&str>, software_context: Option<(&str, &Lexicon, bool)>) -> (Vec<bool>, Vec<f64>, Vec<usize>) {
     let mut masked = if manual.is_empty() { vec![false; cands.len()] } else { manual_mask(&used(), cands, manual) };
     // docs/spec/decoder.md §7: the Han part of a mixed word the decoder's first path took through the edge (it starts the stretch) is protected for this job
     // only, by the rule of `manual_mask`: a candidate that does not hold it there cannot be chosen.
     if let Some(han) = mixed {
         masked.iter_mut().zip(cands).for_each(|(m, c)| *m |= !c.starts_with(han));
     }
-    let bonus = pool_bonuses(cands, &masked, recur, software_context);
+    let mut bonus = pool_bonuses(cands, &masked, recur, software_context.map(|(text, lex, _)| (text, lex)));
+    if let Some(("", lex, true)) = software_context {
+        if let Some(i) = unique_whole_term(cands, &masked, lex) {
+            bonus[i] += 2.0;
+        }
+    }
     let order = pool_order(ng, &bonus, &masked).map_or_else(Vec::new, |(o, _)| o);
     (masked, bonus, order)
+}
+
+/// An isolated input may be a single lexicon term instead of a sequence of
+/// fragments. Give no extra evidence if two full spellings compete.
+fn unique_whole_term(cands: &[&str], masked: &[bool], lex: &Lexicon) -> Option<usize> {
+    if cands.len() < 2 || cands[0].chars().nth(1).is_none() || lex.has_word(cands[0]) {
+        return None;
+    }
+    let mut full = cands.iter().enumerate().skip(1).filter(|(_, word)| lex.has_word(word));
+    let (i, _) = full.next()?;
+    (full.next().is_none() && !masked[i]).then_some(i)
 }
 
 /// Shared by the interactive engine and the single-pass evaluator before ordering the pool.
@@ -1185,6 +1201,7 @@ pub struct Engine {
     key_scheme: u8,
     /// In the Mac key scheme, open a correction at the beginning of the target word.
     forward_selection: bool,
+    context_model: bool,
     /// Vertical 3-column expand (`set_vertical_expand`, default false): latched at window open (`Cands::win_expand`).
     vertical_expand: bool,
     /// Punctuation layout (`set_punct_layout`): 0 Apple Zhuyin's (default), 1 McBopomofo's.
@@ -2057,6 +2074,7 @@ impl Engine {
             cand_vertical: false,
             key_scheme: 0,
             forward_selection: false,
+            context_model: false,
             vertical_expand: false,
             punct_layout: 0,
             half_punct_mask: 0,
@@ -3103,6 +3121,12 @@ impl Engine {
         self.setting_changed();
         self.cand_vertical = on;
         self.handled()
+    }
+
+    /// Enable the on-device character model for future input.
+    pub fn set_context_model(&mut self, on: bool) {
+        self.setting_changed();
+        self.context_model = on;
     }
 
     /// Applies to the next candidate window. The current window keeps its original span.
@@ -5323,11 +5347,16 @@ impl Engine {
                 // docs/spec/decoder.md §4.7: the mixed words that may start this stretch (none behind an open run: it is no token yet).
                 let edges = table.as_deref().filter(|_| !after_run && start == from).map_or_else(Vec::new, |t| self.mixed_edges(t, &st.capped, start, stop));
                 let mixed = (!edges.is_empty()).then_some((edges.as_slice(), self.mixed_bonus));
+                let domain_text = (self.context_model && mixed.is_none()).then(|| {
+                    let left = if self.left_full.is_empty() { &self.left } else { &self.left_full };
+                    format!("{left}{out}{}", if after_run { self.run.as_str() } else { "" })
+                });
+                let domain = domain_text.as_deref();
                 let mut best = {
                     crate::ph!(DECODE);
-                    decode_segment_fuzzy(
+                    decode_in_context(
                         &st.capped, &self.syls[start..stop], &st.lm, cfg, prev, end, BEAM_S1, learn.as_ref(), self.demote, fuzzy,
-                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed,
+                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain,
                     )
                     .map_err(|_| EngineError::Internal)?
                 };
@@ -5348,9 +5377,9 @@ impl Engine {
                 if let (Some(pool), Some(ln), false) = (pool.as_mut(), learn.as_ref(), sinit_chars.is_empty()) {
                     self.sinit.stretches += 1;
                     let lift = Learn { sinit: Sinit::Lift, ..*ln };
-                    let lifted = decode_segment_fuzzy(
+                    let lifted = decode_in_context(
                         &st.capped, &self.syls[start..stop], &st.lm, cfg, prev, end, BEAM_S1, Some(&lift), self.demote, fuzzy,
-                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed,
+                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain,
                     )
                     .map_err(|_| EngineError::Internal)?;
                     match sinit_swap(&mut best, &lifted, pool, &sinit_chars) {
@@ -5397,7 +5426,7 @@ impl Engine {
                     // A mixed edge already scores the preceding Latin token and the
                     // competing Chinese continuation as one unit. Do not score it twice.
                     let software = (self.software_terms && sinit_chars.is_empty() && mixed.is_none()).then_some((
-                        if start == 0 { self.left_full.as_str() } else { out.as_str() }, &*self.lex
+                        if start == 0 { self.left_full.as_str() } else { out.as_str() }, &*self.lex, self.context_model
                     ));
                     let (masked, bonus, order) = pool_lists(&cands, &ng, used, &manual,
                         recur.filter(|_| self.pool_recur_on), taken.map(|t| t.0), software);
@@ -5469,7 +5498,7 @@ impl Engine {
         };
         if stop - start >= 3 {
             let syl = |i: usize| self.syls.get(start + i).map(String::as_str);
-            // The third syllable is the stretch's, or `after` when the stretch ends there: the decoder reads the same one (`decode_segment_fuzzy`).
+            // The third syllable is the stretch's, or `after` when the stretch ends there: the decoder reads the same one (`decode_in_context`).
             let third = if start + 3 < stop { syl(3) } else { after };
             for (layer, key) in [(SinitLayer::Fine, fine_key(syl(1), syl(2), third)), (SinitLayer::Mid, mid_key(syl(1), syl(2)))] {
                 let chars = key.map(|k| chars_of(&k)).unwrap_or_default();

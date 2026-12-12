@@ -72,6 +72,11 @@ extension Trial {
               document.committed == "新增一筆待辦，", replay("294104cj45l4"), send(36),
               document.committed == "新增一筆待辦，代辦護照"
         else { print("Failed cross-clause homophone fixture"); return false }
+        reset()
+        guard replay("vu. 2l4"), send(35, flags: .shift), send(0, flags: .shift),
+              send(1, flags: .shift), send(1, flags: .shift), replay("jo653"),
+              send(36), document.committed == "修到PASS為止"
+        else { print("Failed mixed-script conversion"); return false }
         for lastTone in ["3", "4"] {
             reset()
             guard replay("t/6g4u3ru/ 1j4gj" + lastTone), send(36),

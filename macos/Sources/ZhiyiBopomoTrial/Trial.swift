@@ -77,7 +77,7 @@ final class Trial {
             glassTintStore: MemoryGlassTintStore(), candidateOrientationStore: MemoryCandidateOrientationStore(false),
             rerankStore: MemoryRerankStore(true), rerankRunner: QueueRerankRunner(),
             profileModeStore: MemoryProfileModeStore(ProfileMode.chat.rawValue), appProfileStore: MemoryAppProfileStore(),
-            forwardSelection: true, spacingStore: MemorySpacingStore())
+            forwardSelection: true, contextModel: true, spacingStore: MemorySpacingStore())
         session = Session(shell: shell, client: document)
         session.activate()
     }

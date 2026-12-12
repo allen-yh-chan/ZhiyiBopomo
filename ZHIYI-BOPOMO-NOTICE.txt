@@ -7,6 +7,10 @@ The Zhiyi Bopomo project modified homophone scoring, the macOS input method,
 installation, the replay tool, learning, tests and documentation. Zhiyi Bopomo
 has its own identity and is independent of the upstream release channel.
 
+The Zhiyi Bopomo project supplies synthetic Traditional Chinese text in
+data/zhiyi-corpus.txt under Apache-2.0. The bundled character context model
+counts sequences in that text locally. It does not train on users' documents.
+
 The optional IT pack uses document frequencies derived from Microsoft VS Code
 Traditional Chinese localization strings, revision c5fead91906ffa561c9d217230da3217530f57bb.
 The MIT notice is in LICENSES/vscode-loc-MIT.txt. The statistical table is generated

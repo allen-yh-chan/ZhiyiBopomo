@@ -18,11 +18,25 @@ def run(args):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
 
 
-def compare(exe, rows, expected, mode, profile, *, forward=False, learn=False):
+def edit_distance(reference, actual):
+    if reference == actual:
+        return 0
+    prev = list(range(len(actual) + 1))
+    for i, a in enumerate(reference, 1):
+        row = [i]
+        for j, b in enumerate(actual, 1):
+            row.append(min(row[-1] + 1, prev[j] + 1, prev[j-1] + (a != b)))
+        prev = row
+    return prev[-1]
+
+
+def compare(exe, rows, expected, mode, profile, *, forward=False, learn=False, model=False):
     with TemporaryDirectory() as tmp:
         firsts, keys, times = (Path(tmp) / name for name in ("firsts", "keys", "times"))
         args = [exe, "--rows", rows, "--strict", "--profile", profile, "--rerank", mode,
                 "--learn", "on" if learn else "off", "--correct", "--firsts", firsts, "--keys", keys, "--key-times", times]
+        if model:
+            args.append("--context-model")
         run(args + (["--from-start"] if forward else []))
         shown = firsts.read_text(encoding="utf-8").splitlines()
         actions = [list(map(int, line.split())) for line in keys.read_text().splitlines()]
@@ -32,8 +46,10 @@ def compare(exe, rows, expected, mode, profile, *, forward=False, learn=False):
     hits = [a == b for a, b in zip(shown, expected)]
     picks = sum(row[3] for row in actions)
     chars = sum(map(len, expected))
+    errors = sum(edit_distance(a, b) for a, b in zip(expected, shown))
     return hits, {
         "exact": sum(hits), "rows": len(hits), "chars": chars, "picks": picks,
+        "edits": errors, "character_accuracy": round(1 - errors / chars, 6),
         "picks_per_100_chars": round(100 * picks / chars, 2),
         "unfixed": sum(1 - row[4] for row in actions),
         "key_p95_ms": latency[math.ceil(.95 * len(latency)) - 1] / 1000,
@@ -61,6 +77,61 @@ def read_rows(name, required):
     return path, lines
 
 
+def standard_sets(upstream):
+    counts = {"zhiyi-bopomo/dev": 100, "zhiyi-bopomo/holdout": 100, "zhiyi-bopomo/tasks-v2": 32}
+    if upstream:
+        counts.update({"dev/homophones": 165, "dev/user-typing": 76, "dev/user-reported": 203})
+    counts.update({"zhiyi-bopomo/clauses": 38, "zhiyi-bopomo/workflow-80": 80})
+    return counts
+
+
+def unique_rows(lines, seen):
+    result = []
+    for line in lines:
+        context, gold, reading = line.split("|")
+        key = (context, tuple(reading.split()))
+        if key not in seen:
+            seen[key] = gold
+            result.append(line)
+        elif seen[key] != gold:
+            raise ValueError("Conflicting reference answers for the same context and reading")
+    return result
+
+
+def expanded_rows():
+    development = standard_sets(True)
+    development.update({"dev/existing": 109, "dev/oov": 25, "rerank/s7e-function-words": 186,
+                        "dev/net-slang/social": 211, "dev/it/words": 60, "dev/reading-norm/target": 4})
+    validation = {"dev/holdout-2026-10-03/holdout": 227, "dev/net-slang/y2026": 111}
+    seen, groups = {}, {}
+    for label, suites in (("development", development), ("validation", validation)):
+        lines = [line for name, count in suites.items() for line in read_rows(name, count)[1]]
+        groups[label] = unique_rows(lines, seen)
+    return groups
+
+
+def expanded(exe, args):
+    """No learning or shared instances across sets. Keep validation results aggregate-only."""
+    failed = False
+    with TemporaryDirectory() as tmp:
+        for label, lines in expanded_rows().items():
+            rows = Path(tmp) / (label + ".txt")
+            rows.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            params = (rows, [s.split("|")[1] for s in lines], args.rerank, args.profile)
+            hits, current = compare(exe, *params, forward=True, model=True)
+            result = {"set": label, "profile": args.profile, "rerank": args.rerank, "current": current}
+            if args.baseline:
+                prior, result["baseline"] = compare(args.baseline.resolve(), *params, forward=True)
+            else:
+                prior, result["model_off"] = compare(exe, *params, forward=True)
+            result["fixed"] = sum(a and not b for a, b in zip(hits, prior))
+            result["regressed"] = sum(b and not a for a, b in zip(hits, prior))
+            print(json.dumps(result), flush=True)
+            failed |= bool(current["unfixed"])
+    if failed:
+        raise SystemExit("Some rows could not be corrected from the word start")
+
+
 def audit(exe, sets, mode, profile):
     """Keep the original development suite, clause pairs and fresh examples separate."""
     suites = {}
@@ -74,7 +145,7 @@ def audit(exe, sets, mode, profile):
         path = Path(tmp) / "rows.txt"
         all_rows = [line for lines in suites.values() for line in lines]
         path.write_text("\n".join(all_rows) + "\n", encoding="utf-8")
-        hits, totals = compare(exe, path, [s.split("|")[1] for s in all_rows], mode, profile, forward=True)
+        hits, totals = compare(exe, path, [s.split("|")[1] for s in all_rows], mode, profile, forward=True, model=True)
         result = {"profile": profile, "rerank": mode, "total": totals}
         offset = 0
         for name, lines in suites.items():
@@ -87,7 +158,7 @@ def audit(exe, sets, mode, profile):
         if n:
             path.write_text("\n".join(misses * 2) + "\n", encoding="utf-8")
             retried, learned = compare(exe, path, [s.split("|")[1] for s in misses] * 2, mode, profile,
-                                       forward=True, learn=True)
+                                       forward=True, model=True, learn=True)
             result["learn"] = {"rows": n, "first": sum(retried[:n]), "second": sum(retried[n:]),
                                "unfixed": learned["unfixed"]}
     print(json.dumps(result, ensure_ascii=False))
@@ -103,12 +174,15 @@ def main():
     p.add_argument("--upstream-sets", action="store_true",
                    help="Also check the existing homophones, typing and user reports")
     p.add_argument("--audit", action="store_true", help="Run all suites and repeat the development misses with learning")
+    p.add_argument("--expanded", action="store_true",
+                   help="Deduplicate 16 public suites. With --baseline, use a previous Zhiyi binary supporting --from-start")
     args = p.parse_args()
-    counts = {"zhiyi-bopomo/dev": 100, "zhiyi-bopomo/holdout": 100, "zhiyi-bopomo/tasks-v2": 32}
-    if args.upstream_sets or args.audit:
-        counts.update({"dev/homophones": 165, "dev/user-typing": 76, "dev/user-reported": 203})
-    counts.update({"zhiyi-bopomo/clauses": 38, "zhiyi-bopomo/workflow-80": 80})
+    if args.expanded and (args.audit or args.upstream_sets):
+        p.error("--expanded already includes all suites; run --audit separately for learning")
+    counts = standard_sets(args.upstream_sets or args.audit)
     exe = BIN / ("shanjie-replay" + EXT)
+    if args.expanded:
+        return expanded(exe, args)
     if args.audit:
         if args.baseline:
             p.error("--baseline and --audit cannot be combined")
@@ -117,7 +191,7 @@ def main():
         rows, lines = read_rows(name, count)
         expected = [s.split("|")[1] for s in lines]
         params = (rows, expected, args.rerank, args.profile)
-        hits, metrics = compare(exe, *params, forward=True)
+        hits, metrics = compare(exe, *params, forward=True, model=True)
         metrics["standalone_model_p95_ms"] = rerank_p95(rows, args.profile)
         result = {"set": name, "profile": args.profile, "rerank": args.rerank, "zhiyi_bopomo": metrics}
         if args.baseline:

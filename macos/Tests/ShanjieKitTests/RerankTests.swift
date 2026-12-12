@@ -41,13 +41,13 @@ final class RerankTests: XCTestCase {
     /// The shipped default is on (docs/spec/semantic-rerank.md §1.2, §8.2); every test but the default's own still switches rerank on explicitly, through
     /// a stored true.
     private func makeShell(store: RerankStore = MemoryRerankStore(true), runner: RerankRunner, demote: DemoteStore = MemoryDemoteStore(),
-                           frees: FreeCounter, resources: URL? = nil, forwardSelection: Bool = false) -> Shell {
+                           frees: FreeCounter, resources: URL? = nil, forwardSelection: Bool = false, contextModel: Bool = false) -> Shell {
         let shell = Shell(resources: resources ?? self.resources, panel: FakePanel(), isSecureInput: { false }, layoutStore: MemoryLayoutStore(),
                           learningDirectory: nil, dialogs: FakeDialogs(), demoteStore: demote, predictionStore: MemoryPredictionStore(),
                           abbreviationStore: MemoryAbbreviationStore(), englishStore: MemoryEnglishStore(overwrite: true), acgPackStore: MemoryAcgPackStore(), quotePackStore: MemoryQuotePackStore(), glassTintStore: MemoryGlassTintStore(),
                           candidateOrientationStore: MemoryCandidateOrientationStore(), rerankStore: store, rerankRunner: runner,
                           profileModeStore: MemoryProfileModeStore(), appProfileStore: MemoryAppProfileStore(),
-                          forwardSelection: forwardSelection, spacingStore: MemorySpacingStore())
+                          forwardSelection: forwardSelection, contextModel: contextModel, spacingStore: MemorySpacingStore())
         XCTAssertNotNil(shell.engine)
         shell.rerankFree = frees.free  // before any job is taken (build() takes none)
         return shell
@@ -106,6 +106,8 @@ final class RerankTests: XCTestCase {
             ("", "t/6g4u3ru/ 1j4gj3", "程式已經部署"),
             ("", "t/6g4u3ru/ 1j4gj4", "程式已經部署"),
             ("", Layouts.keys("ㄓㄜˋ ㄗㄨㄛˋ ㄔㄥˊ ㄕˋ", eten: false), "這座城市"),
+            ("", Layouts.keys("ㄒㄧㄡ ㄉㄠˋ ㄧˊ ㄅㄢˋ", eten: false), "修到一半"),
+            ("", Layouts.keys("ㄒㄧㄡ ㄉㄠˋ ㄩㄢˋ", eten: false), "修道院"),
             ("", "2u4u wu6", "第一題"),
             ("", "2u4u6wu6", "第一題"),
             ("", "2u4u4wu6", "第一題"),
@@ -115,7 +117,7 @@ final class RerankTests: XCTestCase {
         ]
         for bundle in apps {
             // Each manual correction teaches the in-memory learner. Start every client with the same empty history.
-            let shell = makeShell(runner: runner, frees: frees, resources: packed, forwardSelection: true)
+            let shell = makeShell(runner: runner, frees: frees, resources: packed, forwardSelection: true, contextModel: true)
             for (before, keys, expected) in cases {
                 let c = Controller(shell, bundle: bundle)
                 c.client.before = before
@@ -128,6 +130,20 @@ final class RerankTests: XCTestCase {
                 XCTAssertEqual(c.client.text, expected, bundle)
                 XCTAssertEqual(c.client.before, before, bundle)
                 c.session.deactivate()
+            }
+            for latin in ["pass", "ok", "ci"] {
+                let mixed = Controller(shell, bundle: bundle)
+                mixed.session.activate()
+                mixed.type(Layouts.keys("ㄒㄧㄡ ㄉㄠˋ", eten: false))
+                XCTAssertTrue(mixed.type(latin, flags: .shift).allSatisfy { $0 }, bundle)
+                mixed.type(Layouts.keys("ㄨㄟˊ ㄓˇ", eten: false))
+                runner.drain()
+                let expected = "修到\(latin.uppercased())為止"
+                XCTAssertEqual(mixed.client.marked, expected, bundle)
+                XCTAssertEqual(mixed.client.text, "", bundle)
+                mixed.press(Keys.enter)
+                XCTAssertEqual(mixed.client.text, expected, bundle)
+                mixed.session.deactivate()
             }
             let c = Controller(shell, bundle: bundle)
             c.session.activate()

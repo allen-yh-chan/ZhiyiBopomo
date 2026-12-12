@@ -20,6 +20,7 @@ fn engine(profile: Profile, learning: bool) -> (Slot, Engine) {
     )
     .unwrap();
     engine.set_forward_selection(true);
+    engine.set_context_model(true);
     (guard, engine)
 }
 
@@ -146,6 +147,109 @@ fn software_words_must_compete_with_everyday_homophones() {
         let committed = engine.key(Key::new(KeyKind::Enter)).unwrap().commit;
         if preedit != expected || committed != expected {
             failures.push((expected, preedit, committed));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn mixed_script_completion_preserves_both_senses() {
+    use core::engine::MOD_SHIFT;
+    let (_guard, mut e) = engine(Profile::Chat, false);
+    e.set_english(true).unwrap();
+    let start = type_reading(&mut e, "ㄒㄧㄡ ㄉㄠˋ").preedit;
+    let mut entered = String::new();
+    let mut during = String::new();
+    for letter in "pass".chars() {
+        let output = e.key(Key::ch(letter, MOD_SHIFT)).unwrap();
+        entered.push_str(&output.commit);
+        during = output.preedit;
+    }
+    let end = type_reading(&mut e, "ㄨㄟˊ ㄓˇ").preedit;
+    entered.push_str(&e.key(Key::new(KeyKind::Enter)).unwrap().commit);
+    let mut controls = Vec::new();
+    for reading in [
+        "ㄒㄧㄡ ㄉㄠˋ ㄧˊ ㄅㄢˋ",
+        "ㄒㄧㄡ ㄉㄠˋ ㄩㄢˋ",
+        "ㄕㄤˋ ㄕㄢ ㄒㄧㄡ ㄉㄠˋ",
+    ] {
+        e.set_left_context("");
+        controls.push(type_reading(&mut e, reading).preedit);
+        e.key(Key::new(KeyKind::Enter)).unwrap();
+    }
+    assert_eq!(
+        (
+            start.as_str(),
+            during.as_str(),
+            end.as_str(),
+            entered.as_str(),
+            controls.iter().map(String::as_str).collect::<Vec<_>>()
+        ),
+        (
+            "修到",
+            "修到PASS",
+            "修到PASS為止",
+            "修到PASS為止",
+            vec!["修到一半", "修道院", "上山修道"]
+        )
+    );
+}
+
+#[test]
+fn mixed_text_survives_both_profiles_and_english_settings() {
+    use core::engine::MOD_SHIFT;
+    for profile in [Profile::Formal, Profile::Chat] {
+        for english in [true, false] {
+            let (_guard, mut e) = engine(profile, false);
+            e.set_english(english).unwrap();
+            for letters in ["pass", "ok", "ci", "xyz"] {
+                e.set_left_context("");
+                type_reading(&mut e, "ㄒㄧㄡ ㄉㄠˋ");
+                let mut committed = String::new();
+                for letter in letters.chars() {
+                    let update = e.key(Key::ch(letter, MOD_SHIFT)).unwrap();
+                    committed.push_str(&update.commit);
+                    if !update.handled {
+                        // With English runs disabled the host inserts Shift+letter.
+                        committed.push(letter.to_ascii_uppercase());
+                        e.set_left_context(&committed);
+                    }
+                    if let Some(job) = e.take_rerank_job() {
+                        e.apply_rerank(job.run()).unwrap();
+                    }
+                }
+                if english {
+                    assert!(committed.is_empty());
+                }
+                let expected = format!("修到{}為止", letters.to_ascii_uppercase());
+                let output = type_reading(&mut e, "ㄨㄟˊ ㄓˇ");
+                assert_eq!(format!("{committed}{}", output.preedit), expected, "{profile:?} english={english}");
+                committed.push_str(&e.key(Key::new(KeyKind::Enter)).unwrap().commit);
+                assert_eq!(committed, expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn whole_terms_and_numbered_steps_keep_their_boundaries() {
+    let (_guard, mut e) = engine(Profile::Chat, false);
+    let mut failures = Vec::new();
+    for (expected, reading) in [
+        ("裝飾器", "ㄓㄨㄤ ㄕˋ ㄑㄧˋ"),
+        ("處理常式", "ㄔㄨˇ ㄌㄧˇ ㄔㄤˊ ㄕˋ"),
+        ("左移", "ㄗㄨㄛˇ ㄧˊ"),
+        ("可以做第六步", "ㄎㄜˇ ㄧˇ ㄗㄨㄛˋ ㄉㄧˋ ㄌㄧㄡˋ ㄅㄨˋ"),
+        (
+            "請把今天的待辦排好",
+            "ㄑㄧㄥˇ ㄅㄚˇ ㄐㄧㄣ ㄊㄧㄢ ㄉㄜ˙ ㄉㄞˋ ㄅㄢˋ ㄆㄞˊ ㄏㄠˇ",
+        ),
+    ] {
+        e.set_left_context("");
+        let actual = type_reading(&mut e, reading).preedit;
+        e.key(Key::new(KeyKind::Enter)).unwrap();
+        if actual != expected {
+            failures.push((expected, actual));
         }
     }
     assert!(failures.is_empty(), "{failures:?}");

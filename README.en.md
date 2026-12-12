@@ -31,6 +31,7 @@ Type the Zhuyin for 還有哪些待辦. Before pressing Enter, add 公司. The n
 | --- | --- |
 | `294104cj45l4` | 代辦護照 |
 | `2u4u4wu6` | 第一題 |
+| `vu. 2l4` (press Space after the period), hold Shift for `pass`, release it, then type `jo653` | 修到PASS為止 |
 
 To change a word, put the caret **before its first character**, as in 還有哪些▏待辦. Press Space or ↓ and pick a candidate with a number key or the mouse. Esc closes the list. Enter commits the composition. Zhiyi respects manual choices and leaves committed text unchanged.
 

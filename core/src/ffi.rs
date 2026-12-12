@@ -741,6 +741,25 @@ pub unsafe extern "C" fn shanjie_engine_set_candidate_vertical(
     rc
 }
 
+/// Toggle the local character model for future composition (decoder.md §4.6.1).
+///
+/// # Safety
+/// `engine` is NULL or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn shanjie_engine_set_context_model(engine: *mut ShanjieEngine, enabled: u32) -> i32 {
+    guard(|| {
+        if engine.is_null() {
+            return SHANJIE_ERR_NULL;
+        }
+        if enabled > 1 {
+            return SHANJIE_ERR_INVALID;
+        }
+        // SAFETY: live handle, single-threaded use (docs/spec/c-abi.md §1).
+        unsafe { &mut (*engine).0 }.set_context_model(enabled == 1);
+        SHANJIE_OK
+    })
+}
+
 /// Choose the starting syllable of the next Mac candidate window (keys-and-composition.md §6.1).
 ///
 /// # Safety
@@ -2528,6 +2547,10 @@ mod tests {
         }
         send(e, key(LEFT, '\0'));
         assert_eq!(vkey(e, key(SPACE, '\0')).2, ["你"]);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(ptr::null_mut(), 1) }, 1);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(e, 1) }, 0);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(e, 2) }, 2);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(e, 0) }, 0);
         assert_eq!(unsafe { shanjie_engine_set_forward_selection(ptr::null_mut(), 1) }, 1);
         assert_eq!(unsafe { shanjie_engine_set_forward_selection(e, 1) }, 0);
         assert_eq!(unsafe { shanjie_engine_set_forward_selection(e, 2) }, 2);

@@ -3,7 +3,7 @@
 //! Research tool, not shipped. Output is numbers only: the summary line on stdout, `--rowstats`, `--keys`, `--key-times` and `--firsts` files.
 //!
 //! shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--learn off|on] [--rerank each|final]
-//!                [--learn-file FILE] [--learn-guard on|off] [--correct] [--from-start] [--colloquial FILE | --no-colloquial] [--no-reading-decode] [--rowstats FILE] [--keys FILE]
+//!                [--learn-file FILE] [--learn-guard on|off] [--correct] [--from-start] [--context-model] [--colloquial FILE | --no-colloquial] [--no-reading-decode] [--rowstats FILE] [--keys FILE]
 //!                [--firsts FILE] [--packs LIST] [--rerank-level conservative|standard|aggressive] [--sinit-stretches FILE]
 //!                [--no-recur] [--no-pool-recur] [--no-tone3] [--no-word-boost | --word-boost V] [--key-times FILE] [--pred [--pred-async-now | --pred-async-drop]] [--lexicon-bin FILE [--predidx-bin FILE]]
 //!
@@ -101,6 +101,7 @@ fn run() -> Result<(), String> {
     let (mut tl, mut learn, mut cfg) = (true, false, Cfg { correct: false, rerank: Rerank::Each, pred_async: PredAsync::Off, strict: false });
     let (mut rowstats, mut keys, mut firsts) = (None::<String>, None::<String>, None::<String>);
     let mut from_start = false;
+    let mut context_model = false;
     let (mut sinit_stretches, mut key_times, mut recur) = (None::<String>, None::<String>, true);
     let mut pool_recur = true;
     let mut tone3 = true;
@@ -144,6 +145,7 @@ fn run() -> Result<(), String> {
             }
             "--correct" => cfg.correct = true,
             "--from-start" => from_start = true,
+            "--context-model" => context_model = true,
             "--strict" => cfg.strict = true,
             "--colloquial" => colloquial = Some(val()?),
             "--no-colloquial" => no_colloquial = true,
@@ -299,6 +301,7 @@ fn run() -> Result<(), String> {
     eprintln!("lexicon: source={}", e.lexicon_source());
     eprintln!("predidx: source={}", e.predidx_source());
     e.set_learn_guard(guard);
+    e.set_context_model(context_model);
     if from_start {
         e.set_forward_selection(true);
     }
@@ -345,6 +348,7 @@ fn run() -> Result<(), String> {
         if tone3 { "+t3c" } else { "" },
     );
     let tag = if cfg.strict { format!("{tag}+strict") } else { tag };
+    let tag = if context_model { format!("{tag}+context-model") } else { tag };
     let tag = if from_start { format!("{tag}+from-start") } else { tag };
     if let Some(l) = level {
         e.set_rerank_level(l).map_err(|_| "set_rerank_level failed")?;

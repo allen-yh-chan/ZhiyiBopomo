@@ -8,6 +8,29 @@ from tools import zhiyi_bopomo_terms as terms
 
 
 class ZhiyiBopomoTermsTests(unittest.TestCase):
+    def test_scoring_handles_replacements_and_shorter_or_longer_output(self):
+        self.assertEqual(bench.edit_distance("修到PASS為止", "修道PASS為止"), 1)
+        self.assertEqual(bench.edit_distance("上午十點", "十點"), 2)
+        self.assertEqual(bench.edit_distance("十點", "上午十點"), 2)
+
+    def test_expanded_split_keeps_each_input_once_and_rejects_conflicting_answers(self):
+        seen = {}
+        a = "新|年|ㄋㄧㄢˊ"
+        self.assertEqual(bench.unique_rows([a, a], seen), [a])
+        self.assertEqual(bench.unique_rows([a, "明|年|ㄋㄧㄢˊ"], seen), ["明|年|ㄋㄧㄢˊ"])
+        with self.assertRaises(ValueError):
+            bench.unique_rows(["新|黏|ㄋㄧㄢˊ"], seen)
+
+    def test_training_sentences_are_separate_from_the_expanded_evaluation(self):
+        groups = bench.expanded_rows()
+        self.assertEqual(sum(map(len, groups.values())), 1716)
+        text = (bench.ROOT / "data" / "zhiyi-corpus.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(text), len(set(text)))
+        sentences = {line.rstrip("，。！？") for line in text}
+        for lines in groups.values():
+            self.assertFalse(any((c + gold).rstrip("，。！？") in sentences
+                                 for c, gold, _ in (s.split("|") for s in lines)))
+
     def test_an_entry_counts_once_per_message_and_never_across_punctuation(self):
         counts = terms.document_counts(["測試測試", "測試測試", "測，試", "測A試"])
         self.assertEqual(counts["測試"], 1)
