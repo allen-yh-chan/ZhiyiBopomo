@@ -61,6 +61,33 @@ case "$ID" in
 esac
 [ -x "$SRC/Contents/MacOS/$EXECUTABLE" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$SRC/Contents/Info.plist")" = "$EXECUTABLE" ] \
   || fail "$SRC is not an input method bundle (expected Contents/MacOS/$EXECUTABLE)"
+# Use the installed name on updates. Reusing an old path for a different
+# bundle ID can leave macOS clients with conflicting input source records.
+check_zhiyi_bundle() {
+  local existing_id
+  [ -d "$1" ] || fail "$1 不是 App 目錄，已停止。"
+  existing_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
+  case "$existing_id" in
+    "$ID"|org.contextzhuyin.inputmethod.zhiyi) return 0 ;;
+    *) fail "$1 的識別碼不符，已停止。" ;;
+  esac
+}
+DISPLAY_NAME="$NAME"
+if [ "$EXECUTABLE" = ZhiyiBopomo ]; then
+  [ ! -L "$IM" ] && [ ! -L "$PREV" ] || fail "知意安裝目錄或備份是連結，已停止。"
+  installed=''
+  for candidate in "知意注音" "Zhiyi Bopomo"; do
+    path="$IM/$candidate.app"
+    [ ! -L "$path" ] || fail "$path 是連結，已停止。"
+    [ -e "$path" ] || continue
+    [ -z "$installed" ] || fail "找到兩份知意，請確認要保留哪一份，再重試。"
+    check_zhiyi_bundle "$path"
+    installed="$candidate"
+  done
+  # A previous version is rotated only when replacing an installed copy.
+  if [ -n "$installed" ] && [ -e "$PREV" ]; then check_zhiyi_bundle "$PREV"; fi
+  NAME="${installed:-$NAME}"
+fi
 DEST="$IM/$NAME.app"
 SYSTEM_IM="/Library/Input Methods"
 NO_COPY="${SHANJIE_INSTALL_NO_COPY:-}"
@@ -127,8 +154,8 @@ cleanup() {
     mv "$STAGE/$NAME.app" "$DEST" || true
     # Not "rerun the script": that would keep this version as the previous one and drop the real one.
     echo "interrupted: the new version is in place but not registered. Run:" >&2
-    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/$NAME.app" >&2
-    echo "  ~/Library/Input\\ Methods/$NAME.app/Contents/MacOS/$EXECUTABLE install" >&2
+    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
+    echo "  ~/Library/Input\\ Methods/\"$NAME.app\"/Contents/MacOS/$EXECUTABLE install" >&2
   fi
   [ -z "$STAGE" ] || rm -rf "$STAGE"
 }
@@ -234,7 +261,7 @@ if [ "$rc" -eq 3 ]; then
   # Not accepted yet is fixed in System Settings, not by running anything again; rerunning the
   # whole script would keep the version just installed as the previous one and delete the real
   # previous version.
-  echo "系統尚未啟用輸入法。請到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文」裡的「${NAME}」，按「加入」。" >&2
+  echo "系統尚未啟用輸入法。請到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文」裡的「${DISPLAY_NAME}」，按「加入」。" >&2
   echo "若清單中仍找不到，請儲存工作，登出再登入後重試。無須重新安裝。" >&2
   exit 3
 fi
@@ -253,11 +280,11 @@ if [ "$rc" -ne 0 ]; then
     PREV_EXECUTABLE="$EXECUTABLE"
     [ ! -x "$PREV/Contents/MacOS/shanjie" ] || PREV_EXECUTABLE=shanjie
     echo "To go back to the previous version:" >&2
-    echo "  rm -rf ~/Library/Input\\ Methods/$NAME.app" >&2
-    echo "  mv ~/Library/Input\\ Methods/$(basename "$PREV") ~/Library/Input\\ Methods/$NAME.app" >&2
-    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/$NAME.app" >&2
+    echo "  rm -rf ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
+    echo "  mv ~/Library/Input\\ Methods/$(basename "$PREV") ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
+    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
     echo "  pkill -f '$PATTERN'" >&2
-    echo "  ~/Library/Input\\ Methods/$NAME.app/Contents/MacOS/$PREV_EXECUTABLE install" >&2
+    echo "  ~/Library/Input\\ Methods/\"$NAME.app\"/Contents/MacOS/$PREV_EXECUTABLE install" >&2
   fi
   # docs/spec/install-and-update.md §9.2: the first sandboxed run moved the data, so an older version without
   # the sandbox starts empty.

@@ -193,7 +193,7 @@ no_calls "development install next to the shipping copy"
 
 # The original local app used a different bundle ID and the upstream executable name.
 ZHIYI_ID=org.zhiyibopomo.inputmethod.zhiyi
-stub "$IM/知意注音.app" old org.example.inputmethod.legacy
+stub "$IM/知意注音.app" old org.contextzhuyin.inputmethod.zhiyi
 stub "$T/invalid/知意注音.app" invalid "$ZHIYI_ID"
 if err=$(run "$H" "$T/invalid/知意注音.app" 2>&1 >/dev/null); then fail "accepted a mismatched executable"; fi
 [[ "$err" == *"expected Contents/MacOS/ZhiyiBopomo"* ]] || fail "expected the executable check to refuse the upgrade: $err"
@@ -210,6 +210,61 @@ zhiyi_output="$(run "$H" "$T/zhiyi2/知意注音.app")"
 [ "$(SNAP)" = "$before" ] || fail "知意注音 changed the shipping copy"
 [ "$(marker "$IM/$DEV")" = dev2 ] || fail "知意注音 changed the development copy"
 no_calls "知意注音 install"
+
+# The build keeps its Chinese name even when the installed copy has been moved.
+(
+  H="$T/zhiyi paths"
+  IM="$H/Library/Input Methods"
+  ZH="$IM/知意注音.app"
+  EN="$IM/Zhiyi Bopomo.app"
+  PREV="$IM/.zhiyibopomo-previous"
+  run "$H" "$T/zhiyi1/知意注音.app" >/dev/null
+  [ "$(marker "$ZH")" = v1 ] && [ ! -e "$EN" ] || fail "unexpected fresh Zhiyi destination"
+  mv "$ZH" "$EN"
+  run "$H" "$T/zhiyi2/知意注音.app" >/dev/null
+  [ "$(marker "$EN")" = v2 ] && [ ! -e "$ZH" ] || fail "upgrade did not keep the installed Zhiyi Bopomo.app path"
+  [ "$(marker "$PREV")" = v1 ] || fail "missing previous English-path app"
+
+  refuse_zhiyi() {
+    if err=$(run "$H" "$T/zhiyi1/知意注音.app" 2>&1); then fail "accepted $1"; fi
+    [[ "$err" == *"$2"* ]] || fail "$1: unexpected failure: $err"
+    [ "$(marker "$PREV")" = v1 ] || fail "$1: previous copy changed"
+    no_staging "$H" || fail "$1: left staging behind"
+    no_calls "$1"
+  }
+  stub "$ZH" keep "$ZHIYI_ID" ZhiyiBopomo
+  refuse_zhiyi "two Zhiyi apps" "兩份"
+  [ "$(marker "$EN")" = v2 ] && [ "$(marker "$ZH")" = keep ] || fail "ambiguous upgrade modified an app"
+  mv "$ZH" "$T/saved"
+  ln -s "$T/nonexistent" "$ZH"
+  refuse_zhiyi "dangling link next to Zhiyi" "連結"
+  [ -L "$ZH" ] && [ "$(marker "$EN")" = v2 ] || fail "changed dangling link or installed app"
+  unlink "$ZH"
+  mv "$EN" "$T/existing"
+  ln -s "$T/existing" "$EN"
+  refuse_zhiyi "linked destination" "連結"
+  [ -L "$EN" ] && [ "$(marker "$EN")" = v2 ] || fail "changed linked destination"
+  unlink "$EN"
+  stub "$ZH" foreign org.example.unrelated
+  refuse_zhiyi "unrelated app" "識別碼"
+  [ "$(marker "$ZH")" = foreign ] || fail "overwrote an unrelated app"
+  mv "$ZH" "$T/foreign"
+  mv "$T/existing" "$EN"
+  mv "$PREV" "$T/previous-safe"
+  ln -s "$T/previous-safe" "$PREV"
+  refuse_zhiyi "linked previous version" "連結"
+  [ -L "$PREV" ] || fail "replaced a backup link"
+  unlink "$PREV"
+  stub "$PREV" v1 org.example.unrelated
+  refuse_zhiyi "unrelated backup" "識別碼"
+  mv "$PREV" "$T/foreign-backup"
+  mv "$T/previous-safe" "$PREV"
+  mv "$IM" "$T/original-directory"
+  ln -s "$T/original-directory" "$IM"
+  refuse_zhiyi "linked input methods directory" "連結"
+  [ -L "$IM" ] && [ "$(marker "$EN")" = v2 ] || fail "changed linked directory"
+)
+no_calls "Zhiyi installation path tests"
 
 # 10. The shipping build still goes to 善解輸入法.app, with a development copy installed: the
 #     development copy and its previous version are untouched.
