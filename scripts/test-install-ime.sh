@@ -195,7 +195,8 @@ no_calls "development install next to the shipping copy"
 ZHIYI_ID=org.zhiyibopomo.inputmethod.zhiyi
 stub "$IM/知意注音.app" old org.example.inputmethod.legacy
 stub "$T/invalid/知意注音.app" invalid "$ZHIYI_ID"
-if run "$H" "$T/invalid/知意注音.app" >/dev/null 2>&1; then fail "accepted a mismatched executable"; fi
+if err=$(run "$H" "$T/invalid/知意注音.app" 2>&1 >/dev/null); then fail "accepted a mismatched executable"; fi
+[[ "$err" == *"expected Contents/MacOS/ZhiyiBopomo"* ]] || fail "expected the executable check to refuse the upgrade: $err"
 [ "$(marker "$IM/知意注音.app")" = old ] || fail "invalid upgrade replaced the working app"
 stub "$T/zhiyi1/知意注音.app" v1 "$ZHIYI_ID" ZhiyiBopomo
 stub "$T/zhiyi2/知意注音.app" v2 "$ZHIYI_ID" ZhiyiBopomo

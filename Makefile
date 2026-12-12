@@ -123,13 +123,15 @@ test-swift-timing: rust
 # has shown that a build without a migration list moves no data (docs/spec/install-and-update.md §2.6).
 .PHONY: zhiyi-bopomo zhiyi-bopomo-check zhiyi-bopomo-install
 ZHIYI_BOPOMO_ID := org.zhiyibopomo.inputmethod.zhiyi
-ZHIYI_BOPOMO_APP := build/知意注音.app
+ZHIYI_APP_NAME := 知意注音.app
+ZHIYI_BOPOMO_APP := build/$(ZHIYI_APP_NAME)
+ZHIYI_INSTALL_COMMAND := build/安裝知意注音.command
 TRIAL_APP := build/知意注音試打.app
 
 zhiyi-bopomo:
 	$(MAKE) bundle BUNDLE_ID=$(ZHIYI_BOPOMO_ID) OUT_DIR=build
 	bash scripts/package-zhiyi-bopomo-trial.sh
-	install -m 755 scripts/install-ime.sh 'build/安裝知意注音.command'
+	install -m 755 scripts/install-ime.sh '$(ZHIYI_INSTALL_COMMAND)'
 
 zhiyi-bopomo-check: zhiyi-bopomo
 	swift scripts/zhiyi-registration.swift --self-test
@@ -144,7 +146,7 @@ zhiyi-bopomo-check: zhiyi-bopomo
 	swift test --package-path macos --force-resolved-versions --filter 'testZhiyiBopomo|testNoReadWhenGated|InstallCommandTests'
 
 zhiyi-bopomo-install: zhiyi-bopomo
-	'build/安裝知意注音.command'
+	'$(ZHIYI_INSTALL_COMMAND)'
 
 bundle: rust
 	@$(call relink_if_stale,Release)
@@ -184,13 +186,13 @@ selftest-bundled: rust
 # next to them. Every OUT_DIR used here and in ci.yml: build, build/selftest, build/default, build/nomanifest. Touches
 # nothing else.
 CLEAN_DIRS := build build/selftest build/default build/nomanifest
-CLEAN_APPS := $(foreach d,$(CLEAN_DIRS),$(d)/$(APP_NAME) $(d)/$(DEV_APP_NAME) $(d)/$(LEGACY_APP_NAME)) build/$(INSTALLER_NAME)
+CLEAN_APPS := $(foreach d,$(CLEAN_DIRS),$(d)/$(APP_NAME) $(d)/$(DEV_APP_NAME) $(d)/$(LEGACY_APP_NAME) $(d)/$(ZHIYI_APP_NAME)) build/$(INSTALLER_NAME) $(TRIAL_APP)
 clean-bundle:
 	@for a in $(CLEAN_APPS); do \
 		echo "$(LSREGISTER) -u $$a"; $(LSREGISTER) -u "$$a" 2>/dev/null || true; \
 	done
 	rm -rf $(CLEAN_APPS) build/bopomola-*.zip build/shanjie-*.zip
-	rm -f $(foreach d,$(CLEAN_DIRS),$(d)/.entitlements-*.plist)
+	rm -f $(ZHIYI_INSTALL_COMMAND) $(foreach d,$(CLEAN_DIRS),$(d)/.entitlements-*.plist)
 
 # SwiftPM may not treat the Rust staticlib as an input. Measured 2026-10-03 with Swift 6.4: it
 # does relink when libcore.a changes, so this guard is a backstop for other toolchains; it costs

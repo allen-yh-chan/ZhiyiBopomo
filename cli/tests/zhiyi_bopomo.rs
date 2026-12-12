@@ -4,7 +4,11 @@ use cli::replay::{build_engine, keys_of, replay_row, Cfg, PredAsync, Rerank};
 use core::engine::{Engine, Key, KeyKind, Output};
 use core::lm::Profile;
 
-fn engine(profile: Profile, learning: bool) -> Engine {
+mod support;
+use support::{slot, Slot};
+
+fn engine(profile: Profile, learning: bool) -> (Slot, Engine) {
+    let guard = slot();
     let root = root();
     let mut engine = build_engine(
         &root,
@@ -16,7 +20,7 @@ fn engine(profile: Profile, learning: bool) -> Engine {
     )
     .unwrap();
     engine.set_forward_selection(true);
-    engine
+    (guard, engine)
 }
 
 #[test]
@@ -30,7 +34,7 @@ fn tasks_agencies_and_ordinal_readings() {
     };
     let mut failures = vec![];
     for profile in [Profile::Chat, Profile::Formal] {
-        let mut engine = engine(profile, false);
+        let (_guard, mut engine) = engine(profile, false);
         for (left, gold, reading) in [
             ("", "還有哪些待辦", "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ"),
             ("還有哪些", "待辦", "ㄉㄞˋ ㄅㄢˋ"),
@@ -112,7 +116,7 @@ fn type_reading(engine: &mut Engine, reading: &str) -> Output {
 
 #[test]
 fn software_words_must_compete_with_everyday_homophones() {
-    let mut engine = engine(Profile::Chat, false);
+    let (_guard, mut engine) = engine(Profile::Chat, false);
     let mut failures = Vec::new();
     for (left, expected, reading) in [
         ("", "程式已經部署", "ㄔㄥˊ ㄕˋ ㄧˇ ㄐㄧㄥ ㄅㄨˋ ㄕㄨˋ"),
@@ -149,7 +153,7 @@ fn software_words_must_compete_with_everyday_homophones() {
 
 #[test]
 fn replay_corrects_from_the_start_and_tracks_the_cursor_after_a_pick() {
-    let mut e = engine(Profile::Chat, true);
+    let (_guard, mut e) = engine(Profile::Chat, true);
     let lenient = load_lenient().unwrap();
     let cfg = Cfg {
         correct: true,
@@ -171,7 +175,7 @@ fn replay_corrects_from_the_start_and_tracks_the_cursor_after_a_pick() {
 
 #[test]
 fn changing_the_last_character_never_learns_from_a_host_prefix_or_a_cancelled_pick() {
-    let mut e = engine(Profile::Chat, true);
+    let (_guard, mut e) = engine(Profile::Chat, true);
     let lenient = load_lenient().unwrap();
     let cfg = Cfg {
         correct: true,
@@ -198,7 +202,7 @@ fn changing_the_last_character_never_learns_from_a_host_prefix_or_a_cancelled_pi
 
 #[test]
 fn a_learned_word_does_not_disable_correction_of_the_rest() {
-    let mut e = engine(Profile::Chat, true);
+    let (_guard, mut e) = engine(Profile::Chat, true);
     let lenient = load_lenient().unwrap();
     let cfg = Cfg {
         correct: true,
@@ -222,7 +226,7 @@ fn a_learned_word_does_not_disable_correction_of_the_rest() {
 
 #[test]
 fn new_syllables_revise_only_unlocked_text() {
-    let mut e = engine(Profile::Chat, false);
+    let (_guard, mut e) = engine(Profile::Chat, false);
     let list = "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ";
     assert_eq!(type_reading(&mut e, list).preedit, "還有哪些待辦");
     assert_eq!(type_reading(&mut e, "ㄍㄨㄥ ㄙ").preedit, "還有哪些代辦公司");
@@ -250,7 +254,7 @@ fn select_last_pair(e: &mut Engine, word: &str) {
 
 #[test]
 fn passport_after_a_committed_task_keeps_the_two_senses_separate() {
-    let mut e = engine(Profile::Chat, true);
+    let (_guard, mut e) = engine(Profile::Chat, true);
     type_reading(&mut e, "ㄒㄧㄣ ㄗㄥ ㄧˋ ㄅㄧˇ ㄉㄞˋ ㄅㄢˋ");
     select_last_pair(&mut e, "待辦");
     type_reading(&mut e, "，");
@@ -272,7 +276,7 @@ fn passport_after_a_committed_task_keeps_the_two_senses_separate() {
 
 #[test]
 fn select_from_start_of_word_or_character() {
-    let mut e = engine(Profile::Chat, false);
+    let (_guard, mut e) = engine(Profile::Chat, false);
     type_reading(&mut e, "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ ㄇㄚ˙");
     e.key(Key::new(KeyKind::Left)).unwrap();
     for open in [KeyKind::Space, KeyKind::Down] {
@@ -308,10 +312,18 @@ fn select_from_start_of_word_or_character() {
 
 #[test]
 fn explicit_choice_can_be_learned_and_cleared() {
-    let mut e = engine(Profile::Chat, true);
-    let dir = std::env::temp_dir().join(format!("zhiyi-bopomo-test-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    e.learning_open(&dir).unwrap();
+    struct LearningDir(std::path::PathBuf);
+    impl Drop for LearningDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let path = std::env::temp_dir().join(format!("zhiyi-bopomo-test-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let dir = LearningDir(path);
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.learning_open(&dir.0).unwrap();
     let reading = "ㄉㄞˋ ㄅㄢˋ";
     let left = "還有哪些";
     e.set_left_context(left);
@@ -322,7 +334,7 @@ fn explicit_choice_can_be_learned_and_cleared() {
     assert_eq!(type_reading(&mut e, reading).preedit, "代辦");
     e.key(Key::new(KeyKind::Enter)).unwrap();
     e.learning_clear().unwrap();
-    std::fs::remove_dir(&dir).unwrap();
+    assert!(std::fs::read_dir(&dir.0).unwrap().next().is_none());
     e.set_left_context(left);
     assert_eq!(type_reading(&mut e, reading).preedit, "待辦");
 }

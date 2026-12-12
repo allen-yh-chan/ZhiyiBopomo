@@ -173,9 +173,13 @@ mkdir -p "$ROOT/$OUT_DIR"
 # launches) a build/ copy of the input method by its bundle ID.
 touch "$ROOT/$OUT_DIR/.metadata_never_index"
 APP="$ROOT/$OUT_DIR/$NAME_ZH.app"
-# Both folder names, not only this ID's: a bundle left from a build with the other ID would otherwise sit next to this one
-# and be checked, wrapped by `make installer` or run by mistake.
-rm -rf "$ROOT/$OUT_DIR/善解輸入法.app" "$ROOT/$OUT_DIR/善解（開發版）.app"
+# An older Zhiyi bundle can have the same folder name but a different executable.
+# Keep the upstream shipping and development builds mutually exclusive.
+if [ "$NAME_ZH" = 知意注音 ]; then
+  rm -rf "$APP"
+else
+  rm -rf "$ROOT/$OUT_DIR/善解輸入法.app" "$ROOT/$OUT_DIR/善解（開發版）.app"
+fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/zh-Hant.lproj" "$APP/Contents/Resources/en.lproj" \
   "$APP/Contents/Resources/LICENSES"
 cp "$BIN" "$APP/Contents/MacOS/$EXECUTABLE"
@@ -281,10 +285,7 @@ EOF
 plutil -lint "$HELPER/Contents/Info.plist" >/dev/null
 
 cp LICENSE "$RES/LICENSES/LICENSE"
-if [ "$NAME_ZH" = 知意注音 ]; then
-  cp ZHIYI-BOPOMO-NOTICE.txt "$RES/LICENSES/"
-fi
-cp LICENSES/vscode-loc-MIT.txt "$RES/LICENSES/"
+cp ZHIYI-BOPOMO-NOTICE.txt LICENSES/vscode-loc-MIT.txt "$RES/LICENSES/"
 cp LICENSES/McBopomofo-MIT.txt LICENSES/data.md LICENSES/name-suggestion-index-BSD-3-Clause.txt "$RES/LICENSES/"
 # The Ministry of Education's notices of use for its two dictionaries (CC BY-ND 3.0 TW), whole, as their section 二 requires: the dictionaries decide which
 # words get the `colloq` rows of sandhi-add.tsv and overlay-add.tsv (docs/spec/decoder.md §8.7) and readings of overlay-add.tsv and std-exempt.tsv.

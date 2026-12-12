@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Acceptance 1 of docs/spec/install-and-update.md §10.1, §10.2, on a built installer. Reads only; never
 # launches the installer or runs anything inside it.
 #
@@ -40,7 +41,9 @@ ZIP="${2:-$ROOT/build/bopomola-$VERSION-macos.zip}"
 cmp -s "$RES/bopomola-$VERSION-macos.zip" "$ZIP" || fail "the bundled zip differs from $ZIP"
 [ "$(find "$RES" -name '*.app' | wc -l | tr -d ' ')" = 0 ] || fail "Resources must not contain an expanded .app"
 cmp -s "$RES/install-ime.sh" "$ROOT/scripts/install-ime.sh" || fail "the bundled install-ime.sh differs from scripts/install-ime.sh"
-for f in LICENSE McBopomofo-MIT.txt data.md; do [ -f "$RES/LICENSES/$f" ] || fail "LICENSES/$f missing"; done
+for f in LICENSE McBopomofo-MIT.txt data.md vscode-loc-MIT.txt ZHIYI-BOPOMO-NOTICE.txt; do
+  [ -f "$RES/LICENSES/$f" ] || fail "LICENSES/$f missing"
+done
 # The app icon (docs/spec/macos-shell.md §1.4), the same one the input method carries.
 for f in Assets.car AppIcon.icns; do [ -s "$RES/$f" ] || fail "Resources/$f (the app icon) is missing or empty"; done
 for k in CFBundleIconName CFBundleIconFile; do [ "$($PB -c "Print :$k" "$PLIST" 2>/dev/null)" = AppIcon ] || fail "Info.plist $k is not AppIcon"; done

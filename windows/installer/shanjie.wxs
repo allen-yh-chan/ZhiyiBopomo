@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 <!-- The Windows installer of 善解 (WiX 3.14): a per-machine 64-bit (x64 or arm64) MSI, Traditional Chinese only. Built by scripts/windows/build-msi.ps1,
      checked by scripts/windows/check-msi.ps1 (which holds the expected tables: change both together).
 
@@ -106,6 +107,8 @@
       <Component Id="CLmColloquial" Directory="LmDir" Guid="*"><File Id="FLmColloquial" Source="$(var.Repo)\data\lm\colloquial.sjlm" KeyPath="yes" /></Component>
 
       <Component Id="CLicMcbpmf" Directory="LicensesDir" Guid="*"><File Id="FLicMcbpmf" Source="$(var.Repo)\LICENSES\McBopomofo-MIT.txt" KeyPath="yes" /></Component>
+      <Component Id="CLicVSCode" Directory="LicensesDir" Guid="*"><File Id="FLicVSCode" Source="$(var.Repo)\LICENSES\vscode-loc-MIT.txt" KeyPath="yes" /></Component>
+      <Component Id="CLicZhiyi" Directory="LicensesDir" Guid="*"><File Id="FLicZhiyi" Source="$(var.Repo)\ZHIYI-BOPOMO-NOTICE.txt" KeyPath="yes" /></Component>
       <Component Id="CLicData" Directory="LicensesDir" Guid="*"><File Id="FLicData" Source="$(var.Repo)\LICENSES\data.md" KeyPath="yes" /></Component>
       <Component Id="CLicNsi" Directory="LicensesDir" Guid="*"><File Id="FLicNsi" Source="$(var.Repo)\LICENSES\name-suggestion-index-BSD-3-Clause.txt" KeyPath="yes" /></Component>
       <Component Id="CLicMoeRevised" Directory="LicensesDir" Guid="*"><File Id="FLicMoeRevised" Source="$(var.Repo)\LICENSES\MOE-dict-revised-terms.txt" KeyPath="yes" /></Component>

@@ -1,6 +1,8 @@
 # 安裝與更新
 <!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
+知意的建置會先移除輸出目錄內同名的舊 App，再產生 `知意注音.app`，避免把舊執行檔一起簽入。輸入法、試打版與安裝程式的 `Resources/LICENSES/` 都附上 `vscode-loc-MIT.txt` 和 `ZHIYI-BOPOMO-NOTICE.txt`。這項清理只作用於建置產物。
+
 這份寫的是現在的行為。
 
 ## 1. 組成與信任模型
@@ -276,7 +278,7 @@ host 是善解更新往上三層的 bundle（`<host>/Contents/Helpers/善解更�
 ### 5.1 產物
 
 - `安裝善解輸入法.app`：bundle ID `com.nyanako.shanjie.installer`（刻意不用輸入法 ID 當開頭，免得 LaunchServices 與模式 ID 的查詢混在一起）；一般 GUI App（沒有 `LSUIElement`）；`LSMinimumSystemVersion` 26.0；arm64；hardened runtime；**沒有 entitlements**；`CFBundleShortVersionString` 與 `CFBundleVersion` 都是建置時的 `SHANJIE_VERSION`。
-- 內容：`Contents/MacOS/shanjie-installer`；`Contents/Resources/bopomola-<版本>-macos.zip`（Release 的同名附件原檔，已簽章、公證、staple，逐位元組相同）；`install-ime.sh`（repo 的 `scripts/install-ime.sh` 原樣複製）；`LICENSES/`（`LICENSE`、`McBopomofo-MIT.txt`、`data.md`）；`Assets.car` 與 `AppIcon.icns`（和輸入法同一個圖示，Info.plist 的 `CFBundleIconName`、`CFBundleIconFile` 是 `AppIcon`）；`zh-Hant.lproj`、`en.lproj` 的顯示名稱。
+- 內容：`Contents/MacOS/shanjie-installer`；`Contents/Resources/bopomola-<版本>-macos.zip`（Release 的同名附件原檔，已簽章、公證、staple，逐位元組相同）；`install-ime.sh`（repo 的 `scripts/install-ime.sh` 原樣複製）；`LICENSES/`（`LICENSE`、`McBopomofo-MIT.txt`、`vscode-loc-MIT.txt`、`ZHIYI-BOPOMO-NOTICE.txt`、`data.md`）；`Assets.car` 與 `AppIcon.icns`（和輸入法同一個圖示，Info.plist 的 `CFBundleIconName`、`CFBundleIconFile` 是 `AppIcon`）；`zh-Hant.lproj`、`en.lproj` 的顯示名稱。
 - `Resources/` 裡**不放展開的 .app**：展開的輸入法放在那裡，可能被 LaunchServices 登記成同一個 bundle ID 的第二份，codesign 也只把它當資源。
 - 介面字串寫在程式裡（`L(zh, en)`），第一個偏好語言以 `zh-Hant`、`zh-TW`、`zh-HK`、`zh-MO` 開頭用繁體中文，否則英文。
 - Release 附件：`bopomola-<版本>-macos-installer.zip`（ASCII 檔名；解壓後是 `安裝善解輸入法.app`）與 `.sha256`。

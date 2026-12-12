@@ -317,9 +317,10 @@ if grep -q 'SHANJIE_FORCE_ROUTE_A' <<< "$NM_OUT"; then
 fi
 echo "check 3: ok"
 
-cmp LICENSES/vscode-loc-MIT.txt "$R/LICENSES/vscode-loc-MIT.txt" || fail "missing or stale IT pack notice"
-if [ "$NAME_ZH" = 知意注音 ]; then
-  cmp ZHIYI-BOPOMO-NOTICE.txt "$R/LICENSES/ZHIYI-BOPOMO-NOTICE.txt" || fail "missing or stale fork notice"
+cmp -s "$ROOT/LICENSES/vscode-loc-MIT.txt" "$R/LICENSES/vscode-loc-MIT.txt" || fail "missing or stale IT pack notice"
+cmp -s "$ROOT/ZHIYI-BOPOMO-NOTICE.txt" "$R/LICENSES/ZHIYI-BOPOMO-NOTICE.txt" || fail "missing or stale fork notice"
+if [ "$NAME_ZH" = 知意注音 ] && [ -e "$APP/Contents/MacOS/shanjie" ]; then
+  fail "stale executable from a previous Zhiyi build"
 fi
 if [ "${SKIP_RUN:-}" = 1 ]; then
   echo "check 6: skipped (SKIP_RUN=1; the bundle was not run)"
