@@ -1,4 +1,5 @@
 # 即時預測（預測列）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 
@@ -211,7 +212,7 @@
 
 ## 6. 可省略韻母（縮寫組字器）
 
-App 提供開關，預設關：`Shell(showsAbbreviation: Shell.shipsAbbreviation)`（`macos/Sources/Shanjie/main.swift`，常數在 ShanjieKit，測試讀得到）。選單項目與設定頁「選字」區的開關都在；設定頁的開關下方有一行說明（只打聲母、不打聲調也能從預測列選詞；開著時中英混打不作用）、三行固定的示範（ㄇ ㄊ → 明天、ㄇ ㄅ ㄈ → 沒辦法、ㄗㄨㄟ ㄐㄧㄣ → 最近，都是公開開發集裡句首、字數上限關時排第一名的詞），以及一個試打框（設定頁自己的 `TextField`，輸入法照常替它組字）。macOS 的殼不呼叫字數上限的介面（§7），上限一律關。
+App 提供開關，預設關：`Shell(showsAbbreviation: Shell.shipsAbbreviation)`（`macos/Sources/ZhiyiBopomo/main.swift`，常數在 ShanjieKit，測試讀得到）。選單項目與設定頁「選字」區的開關都在；設定頁的開關下方有一行說明（只打聲母、不打聲調也能從預測列選詞；開著時中英混打不作用）、三行固定的示範（ㄇ ㄊ → 明天、ㄇ ㄅ ㄈ → 沒辦法、ㄗㄨㄟ ㄐㄧㄣ → 最近，都是公開開發集裡句首、字數上限關時排第一名的詞），以及一個試打框（設定頁自己的 `TextField`，輸入法照常替它組字）。macOS 的殼不呼叫字數上限的介面（§7），上限一律關。
 
 - 核心設定：`shanjie_engine_set_abbreviation(engine, 0|1, out)`，預設 0；其他值回 2，狀態不變；`engine` 或 `out` 為 NULL 回 1。切法使用固定規則 R3，沒有拆法設定項（候選字數上限 `shanjie_engine_set_candidate_length_cap` 是獨立開關，見 §3.3、§7）。
 - 生效條件（組字器單位規則）：縮寫設定開、預測列開、已載入模型、游標在組字區尾端。其他時候照一般規則「同一欄再按一次是取代」。`ABBR_MAX_UNITS` = 10 是 ACG 詞包最長的名字的字數，縮寫只有在最長的詞以內才有用。

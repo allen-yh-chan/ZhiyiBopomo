@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Build the input method bundle (docs/spec/macos-shell.md §1, §1.2, docs/spec/install-and-update.md §2.3, §2.1, §2.6, §6.1, §2.2–§2.4): the Rust
 # core, the Swift shell, the bundle with its data, model and licenses, Sparkle.framework (no XPC services) and the standalone
 # updater 善解更新.app in Contents/Helpers (docs/spec/install-and-update.md §4), then an ad-hoc signature (without the
@@ -14,6 +15,7 @@
 #                    shipping ID com.nyanako.inputmethod.shanjie is passed explicitly (release.yml;
 #                    `make bundle BUNDLE_ID=com.nyanako.inputmethod.shanjie`). The ID alone decides:
 #                      shipping ID  善解輸入法.app, 善解輸入法 / BopoMola, with container-migration.plist
+#                      Zhiyi ID     知意注音.app, 知意注音 / Zhiyi Bopomo, separate container
 #                      any other    善解（開發版）.app, 善解（開發版） / BopoMola (Dev), no migration list
 #                    The input mode ID, the connection name, the helper's bundle ID (<ID>.updater), the preferences domain and
 #                    the sandbox container all follow the ID.
@@ -31,8 +33,7 @@
 #   SHANJIE_TIMING   1: the timing build (docs/spec/semantic-rerank.md §8.6), compiled with -DSHANJIE_TIMING. A measuring build only:
 #                    refused together with SHANJIE_RELEASE_BUILD. Unset, the swift build command is the same as without it.
 #
-# The folder name is the user-facing name; the executable (Contents/MacOS/shanjie), the bundle ID and
-# the release asset (bopomola-<version>-macos.zip) keep the ASCII name.
+# The Chinese folder name is independent of the product-specific ASCII executable and bundle ID.
 set -euo pipefail
 
 # Sparkle (docs/spec/install-and-update.md §2.2, §3.7, §7.2–§7.4). Production values, written here and nowhere else in this script; no
@@ -95,12 +96,17 @@ for f in data/lexicon/mcbpmf-data.txt data/lexicon/overlay-add.tsv data/lexicon/
 done
 
 SHIPPING_ID=com.nyanako.inputmethod.shanjie
+EXECUTABLE=shanjie
 BUNDLE_ID="${BUNDLE_ID:-$SHIPPING_ID.dev}"
 [[ "$BUNDLE_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || fail "BUNDLE_ID '$BUNDLE_ID' is not a reverse-DNS identifier"
 # docs/spec/install-and-update.md §2.1, §2.6, §6.1: the names by ID (scripts/check-app.sh and install-ime.sh use the same table). The base display
 # name must equal the folder name.
 if [ "$BUNDLE_ID" = "$SHIPPING_ID" ]; then
   NAME_ZH=善解輸入法 NAME_EN=BopoMola
+elif [ "$BUNDLE_ID" = "org.zhiyibopomo.inputmethod.zhiyi" ]; then
+  NAME_ZH=知意注音 NAME_EN="Zhiyi Bopomo"
+  EXECUTABLE=ZhiyiBopomo
+  [ -z "${SHANJIE_UPDATE_TEST_FEED:-}" ] || fail "知意注音 is a local build without an update feed"
 else
   NAME_ZH=善解（開發版） NAME_EN="BopoMola (Dev)"
 fi
@@ -158,7 +164,7 @@ cargo build --release --locked -p cli --bin shanjie-eval
 # --force-resolved-versions: Sparkle exactly as macos/Package.resolved pins it, never re-resolved.
 swift build -c release --package-path macos --force-resolved-versions ${TIMING_FLAGS[@]+"${TIMING_FLAGS[@]}"}
 BIN_DIR="$(swift build -c release --package-path macos --force-resolved-versions --show-bin-path)"
-BIN="$BIN_DIR/Shanjie"
+BIN="$BIN_DIR/ZhiyiBopomo"
 [ -x "$BIN" ] || fail "the Swift build produced no executable"
 [ -d "$BIN_DIR/Sparkle.framework" ] || fail "the Swift build left no Sparkle.framework beside the executable"
 
@@ -172,7 +178,7 @@ APP="$ROOT/$OUT_DIR/$NAME_ZH.app"
 rm -rf "$ROOT/$OUT_DIR/善解輸入法.app" "$ROOT/$OUT_DIR/善解（開發版）.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/zh-Hant.lproj" "$APP/Contents/Resources/en.lproj" \
   "$APP/Contents/Resources/LICENSES"
-cp "$BIN" "$APP/Contents/MacOS/shanjie"
+cp "$BIN" "$APP/Contents/MacOS/$EXECUTABLE"
 
 # Sparkle.framework in Contents/Frameworks/Updater (the executable's rpath besides SwiftPM's @loader_path,
 # macos/Package.swift), with no XPC services, no Autoupdate and no Updater.app: the input method only probes the feed
@@ -245,7 +251,7 @@ cp data/packs/meme-add.tsv data/packs/meme-sources.tsv data/packs/meme.json "$RE
 cp data/packs/medical-add.tsv data/packs/medical-boost.tsv data/packs/medical-sources.tsv data/packs/medical.json "$RES/packs/"
 while IFS=$'\t' read -r mf _; do cp -L "data/lm/$mf" "$RES/"; done < data/models.tsv   # -L: the worktree's model may be a symlink; models.tsv is the one list
 cp data/models.tsv "$RES/"
-swift scripts/make-icon.swift "$RES/shanjie.tiff"
+swift scripts/make-icon.swift "$RES/$EXECUTABLE.tiff" "$NAME_ZH"
 scripts/compile-app-icon.sh "$RES"   # the app icon (docs/spec/macos-shell.md §1.4): Assets.car and AppIcon.icns
 cp "$RES/AppIcon.icns" "$HELPER/Contents/Resources/"   # the helper's Dock icon while it runs
 cat > "$HELPER/Contents/Info.plist" <<EOF
@@ -275,6 +281,10 @@ EOF
 plutil -lint "$HELPER/Contents/Info.plist" >/dev/null
 
 cp LICENSE "$RES/LICENSES/LICENSE"
+if [ "$NAME_ZH" = 知意注音 ]; then
+  cp ZHIYI-BOPOMO-NOTICE.txt "$RES/LICENSES/"
+fi
+cp LICENSES/vscode-loc-MIT.txt "$RES/LICENSES/"
 cp LICENSES/McBopomofo-MIT.txt LICENSES/data.md LICENSES/name-suggestion-index-BSD-3-Clause.txt "$RES/LICENSES/"
 # The Ministry of Education's notices of use for its two dictionaries (CC BY-ND 3.0 TW), whole, as their section 二 requires: the dictionaries decide which
 # words get the `colloq` rows of sandhi-add.tsv and overlay-add.tsv (docs/spec/decoder.md §8.7) and readings of overlay-add.tsv and std-exempt.tsv.
@@ -478,12 +488,12 @@ mode() {
       <dict>
         <key>TISIntendedLanguage</key><string>zh-Hant</string>
         <key>TISIconIsTemplate</key><true/>
-        <key>tsInputModeAlternateMenuIconFileKey</key><string>shanjie.tiff</string>
+        <key>tsInputModeAlternateMenuIconFileKey</key><string>$EXECUTABLE.tiff</string>
         <key>tsInputModeCharacterRepertoireKey</key><array><string>Hant</string><string>Han</string></array>
         <key>tsInputModeDefaultStateKey</key><true/>
         <key>tsInputModeIsVisibleKey</key><true/>
-        <key>tsInputModeMenuIconFileKey</key><string>shanjie.tiff</string>
-        <key>tsInputModePaletteIconFileKey</key><string>shanjie.tiff</string>
+        <key>tsInputModeMenuIconFileKey</key><string>$EXECUTABLE.tiff</string>
+        <key>tsInputModePaletteIconFileKey</key><string>$EXECUTABLE.tiff</string>
         <key>tsInputModePrimaryInScriptKey</key><true/>
         <key>tsInputModeScriptKey</key><string>smTradChinese</string>
       </dict>
@@ -496,7 +506,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleExecutable</key><string>shanjie</string>
+  <key>CFBundleExecutable</key><string>$EXECUTABLE</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>$NAME_EN</string>
@@ -531,7 +541,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>SUEnableInstallerLauncherService</key><false/>
   <key>SUEnableSystemProfiling</key><false/>
   <key>tsInputMethodCharacterRepertoireKey</key><array><string>Hant</string></array>
-  <key>tsInputMethodIconFileKey</key><string>shanjie.tiff</string>
+  <key>tsInputMethodIconFileKey</key><string>$EXECUTABLE.tiff</string>
   <key>ComponentInputModeDict</key>
   <dict>
     <key>tsInputModeListKey</key>

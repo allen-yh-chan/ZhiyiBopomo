@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Acceptance checks 2, 3 and 6 of docs/spec/macos-shell.md §11 on a built app (CI runs this
 # after scripts/build-app.sh). Read-only towards the system: the input source list is only read
 # (TISCreateInputSourceList), never registered or enabled, and the app is never launched as an
@@ -24,14 +25,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 fail() { echo "error: $*" >&2; exit 1; }
 SHIPPING_ID=com.nyanako.inputmethod.shanjie
+EXECUTABLE=shanjie
 ID="${EXPECTED_BUNDLE_ID:-$SHIPPING_ID}"
 if [ "$ID" = "$SHIPPING_ID" ]; then
   NAME_ZH=善解輸入法 NAME_EN=BopoMola
+elif [ "$ID" = "org.zhiyibopomo.inputmethod.zhiyi" ]; then
+  NAME_ZH=知意注音 NAME_EN="Zhiyi Bopomo"
+  EXECUTABLE=ZhiyiBopomo
 else
   NAME_ZH=善解（開發版） NAME_EN="BopoMola (Dev)"
 fi
 APP="${1:-$ROOT/build/$NAME_ZH.app}"
-BIN="$APP/Contents/MacOS/shanjie"
+BIN="$APP/Contents/MacOS/$EXECUTABLE"
 PLIST="$APP/Contents/Info.plist"
 pb() { /usr/libexec/PlistBuddy -c "Print :$1" "${2:-$PLIST}" 2>/dev/null; }
 MODE="$ID.zhuyin"
@@ -46,6 +51,7 @@ SPARKLE_FEED_URL='https://raw.githubusercontent.com/Nanako0129/BopoMola/main/app
 plutil -lint "$PLIST" >/dev/null || fail "Info.plist does not lint"
 [ "$(pb CFBundleDevelopmentRegion)" = en ] || fail "CFBundleDevelopmentRegion"
 [ "$(pb CFBundleName)" = "$NAME_EN" ] || fail "CFBundleName"
+[ "$(pb CFBundleExecutable)" = "$EXECUTABLE" ] || fail "CFBundleExecutable"
 [ "$(pb CFBundleDisplayName)" = "$NAME_ZH" ] || fail "CFBundleDisplayName must equal the folder name"
 [ "$(pb LSHasLocalizedDisplayName)" = true ] || fail "LSHasLocalizedDisplayName"
 [ "$(pb CFBundleIdentifier)" = "$ID" ] || fail "bundle ID is not $ID"
@@ -59,12 +65,18 @@ fi
 [ "$(pb InputMethodServerControllerClass)" = ShanjieInputController ] || fail "InputMethodServerControllerClass"
 [ "$(pb InputMethodServerDelegateClass)" = ShanjieInputController ] || fail "InputMethodServerDelegateClass"
 [ "$(pb LSUIElement)" = true ] || fail "LSUIElement"
+[ "$(pb TICapsLockLanguageSwitchCapable)" = true ] || fail "Caps Lock language switching is not declared"
+[ "$(pb tsInputMethodIconFileKey)" = "$EXECUTABLE.tiff" ] || fail "input method icon"
 # Exactly one input mode: its entries are the only lines indented by one level.
 [ "$(pb ComponentInputModeDict:tsInputModeListKey | grep -E '^    [^ }]' | sed 's/ = .*//')" = "    $MODE" ] \
   || fail "the input mode list is not exactly $MODE"
 K="ComponentInputModeDict:tsInputModeListKey:$MODE"
 [ "$(pb "$K:TISIntendedLanguage")" = zh-Hant ] || fail "mode: TISIntendedLanguage"
 [ "$(pb "$K:tsInputModeScriptKey")" = smTradChinese ] || fail "mode: tsInputModeScriptKey"
+[ "$(pb "$K:TISIconIsTemplate")" = true ] || fail "mode: template icon"
+for key in tsInputModeMenuIconFileKey tsInputModeAlternateMenuIconFileKey tsInputModePaletteIconFileKey; do
+  [ "$(pb "$K:$key")" = "$EXECUTABLE.tiff" ] || fail "mode: $key"
+done
 [ "$(pb ComponentInputModeDict:tsVisibleInputModeOrderedArrayKey)" = "$(printf 'Array {\n    %s\n}' "$MODE")" ] || fail "visible mode list"
 R="$APP/Contents/Resources"
 for lp in "zh-Hant|$NAME_ZH" "en|$NAME_EN"; do
@@ -75,7 +87,7 @@ for lp in "zh-Hant|$NAME_ZH" "en|$NAME_EN"; do
     [ "$(pb "$k" "$S")" = "$name" ] || fail "$l InfoPlist.strings: $k"
   done
 done
-for f in mcbpmf-data.txt overlay-add.tsv sandhi-add.tsv names-add.tsv lexicon-core.sjlx predidx-core.sjpi demote.tsv variant-order.tsv std-exempt.tsv rerank-protect.tsv word-boost.tsv digits.tsv mixed-words.tsv english.tsv models.tsv shanjie.tiff \
+for f in mcbpmf-data.txt overlay-add.tsv sandhi-add.tsv names-add.tsv lexicon-core.sjlx predidx-core.sjpi demote.tsv variant-order.tsv std-exempt.tsv rerank-protect.tsv word-boost.tsv digits.tsv mixed-words.tsv english.tsv models.tsv "$EXECUTABLE.tiff" \
          packs/acg-add.tsv packs/acg-sources.tsv packs/acg.json packs/it-add.tsv packs/it-sources.tsv packs/it.json packs/beauty-add.tsv packs/beauty-sources.tsv packs/beauty.json packs/meme-add.tsv packs/meme-sources.tsv packs/meme.json packs/medical-add.tsv packs/medical-boost.tsv packs/medical-sources.tsv packs/medical.json packs/quotes-add.tsv packs/quotes.json LICENSES/LICENSE LICENSES/McBopomofo-MIT.txt LICENSES/data.md LICENSES/CC-BY-SA-4.0-attribution.txt \
          LICENSES/name-suggestion-index-BSD-3-Clause.txt LICENSES/Sparkle-MIT.txt LICENSES/colloquial-attribution.tsv LICENSES/MOE-dict-revised-terms.txt LICENSES/MOE-dict-concised-terms.txt; do
   [ -s "$R/$f" ] || fail "Resources/$f is missing or empty"
@@ -305,6 +317,10 @@ if grep -q 'SHANJIE_FORCE_ROUTE_A' <<< "$NM_OUT"; then
 fi
 echo "check 3: ok"
 
+cmp LICENSES/vscode-loc-MIT.txt "$R/LICENSES/vscode-loc-MIT.txt" || fail "missing or stale IT pack notice"
+if [ "$NAME_ZH" = 知意注音 ]; then
+  cmp ZHIYI-BOPOMO-NOTICE.txt "$R/LICENSES/ZHIYI-BOPOMO-NOTICE.txt" || fail "missing or stale fork notice"
+fi
 if [ "${SKIP_RUN:-}" = 1 ]; then
   echo "check 6: skipped (SKIP_RUN=1; the bundle was not run)"
   exit 0

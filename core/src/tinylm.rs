@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S7c-1: the small character language model (S7a) in Rust: the SJTL0001 / SJTL0002 / SJTL0003 / SJTL0004 / SJTL0005 loader, the forward
 //! pass, LL and `pick` (docs/spec/semantic-rerank.md §3; SJTL0002, the per-profile delta, is
 //! docs/spec/semantic-rerank.md §2.1; SJTL0003, a conservative and an aggressive (alpha, tau, delta) per profile beside
@@ -471,8 +472,7 @@ fn check_gemm(a: &[f32], b: &[f32], c: &[f32], (m, k, n): (usize, usize, usize))
 
 /// c (m x n) += a (m x k) . b, with b (k x n), or b (n x k) transposed when `trans_b`. All row-major.
 /// On Apple (`Backend::Accelerate`), `m == 1` is padded with one zero row to `m = 2` (Route A, ITEM-E §3.6)
-/// so Accelerate `cblas_sgemm` never downgrades to `cblas_sgemv` with a different accumulation order; `m >= 2`
-/// calls `cblas_sgemm` unchanged.
+/// so Accelerate `cblas_sgemm` never downgrades to `cblas_sgemv` with a different accumulation order.
 fn gemm(be: Backend, a: &[f32], b: &[f32], c: &mut [f32], (m, k, n): (usize, usize, usize), trans_b: bool) {
     check_gemm(a, b, c, (m, k, n));
     match be {
@@ -486,6 +486,17 @@ fn gemm(be: Backend, a: &[f32], b: &[f32], c: &mut [f32], (m, k, n): (usize, usi
                 return;
             }
             assert!(m.max(k).max(n) < i32::MAX as usize, "gemm: dimension too large");
+            // On M1 Pro / macOS 27, Accelerate changes the order of accumulation for
+            // the 512 x 2048 feed-forward projection above 16 rows. Different batch
+            // sizes then give different scores for a shared prefix. Tile only that
+            // projection; a one-row tail uses the existing padding path below.
+            const FC1_ROWS: usize = 16;
+            if !trans_b && (k, n) == (512, 2048) && m > FC1_ROWS {
+                for (input, output) in a.chunks(FC1_ROWS * k).zip(c.chunks_mut(FC1_ROWS * n)) {
+                    gemm(be, input, b, output, (input.len() / k, k, n), false);
+                }
+                return;
+            }
             if m == 1 {
                 let mut a_pad = vec![0f32; k.checked_mul(2).expect("gemm: a_pad overflow")];
                 a_pad[..k].copy_from_slice(a);
@@ -3777,7 +3788,7 @@ mod tests {
             let anchor = &a_pool[..k];
             let mut ref_row: Option<Vec<u32>> = None;
             for &m in &ms {
-                let los: &[usize] = if m <= 8 { &[0, 1] } else { &[0, 1, 3, 7] };
+                let los: &[usize] = if m <= 8 { &[0, 1] } else { &[0, 1, 3, 7, 15, 16, m - 1] };
                 for &lo in los {
                     if lo >= m {
                         continue;

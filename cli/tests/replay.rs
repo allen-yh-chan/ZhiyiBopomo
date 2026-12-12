@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! docs/spec/evaluation.md §4.9: the replay's rules, one test each, on the real engine, n-gram and small model.
 //! Rows are lines of eval/dev/user-reported.txt (public, CC0), whose first display is known to be wrong for most of them; every
 //! test states the display it relies on, so a model change fails there first. Each engine is about 700 MB, so at most
@@ -425,7 +426,8 @@ fn reading_decode_replay_agrees_with_the_cli() {
     let rows = dir.join("rows.txt");
     std::fs::write(
         &rows,
-        "|以敵偽人員的名字命名|ㄧˇ ㄉㄧˊ ㄨㄟˋ ㄖㄣˊ ㄩㄢˊ ㄉㄜ˙ ㄇㄧㄥˊ ㄗˋ ㄇㄧㄥˋ ㄇㄧㄥˊ\n|這個屬叫散白蟻屬|ㄓㄜˋ ㄍㄜ˙ ㄕㄨˇ ㄐㄧㄠˋ ㄙㄢˋ ㄅㄞˊ ㄧˇ ㄕㄨˇ\n\
+        "你都還沒確認|急什麼|ㄐㄧˊ ㄕㄣˊ ㄇㄜ˙\n\
+         |以敵偽人員的名字命名|ㄧˇ ㄉㄧˊ ㄨㄟˋ ㄖㄣˊ ㄩㄢˊ ㄉㄜ˙ ㄇㄧㄥˊ ㄗˋ ㄇㄧㄥˋ ㄇㄧㄥˊ\n|這個屬叫散白蟻屬|ㄓㄜˋ ㄍㄜ˙ ㄕㄨˇ ㄐㄧㄠˋ ㄙㄢˋ ㄅㄞˊ ㄧˇ ㄕㄨˇ\n\
          除了|這個待辦還有哪些要做的我認為比較急|ㄓㄜˋ ㄍㄜ˙ ㄉㄞˋ ㄅㄢˋ ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄧㄠˋ ㄗㄨㄛˋ ㄉㄜ˙ ㄨㄛˇ ㄖㄣˋ ㄨㄟˊ ㄅㄧˇ ㄐㄧㄠˋ ㄐㄧˊ\n",
     )
     .unwrap();
@@ -469,7 +471,8 @@ fn recurrence_replay_agrees_with_the_cli() {
     std::fs::create_dir_all(&dir).unwrap();
     let rows = dir.join("rows.txt");
     let text = "昨天看到的反映讓人在意，|反映|ㄈㄢˇ ㄧㄥˋ\n昨天看到的反應讓人在意，|反應|ㄈㄢˇ ㄧㄥˋ\n|反應|ㄈㄢˇ ㄧㄥˋ\n除了|這個待辦還有哪些要做的我認為比較急|ㄓㄜˋ ㄍㄜ˙ ㄉㄞˋ ㄅㄢˋ ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄧㄠˋ ㄗㄨㄛˋ ㄉㄜ˙ ㄨㄛˇ ㄖㄣˋ ㄨㄟˊ ㄅㄧˇ ㄐㄧㄠˋ ㄐㄧˊ\n";
-    std::fs::write(&rows, text).unwrap();
+    let text = format!("{text}新增一筆待辦，|代辦護照|ㄉㄞˋ ㄅㄢˋ ㄏㄨˋ ㄓㄠˋ\n|程式已經部署|ㄔㄥˊ ㄕˋ ㄧˇ ㄐㄧㄥ ㄅㄨˋ ㄕㄨˋ\n");
+    std::fs::write(&rows, &text).unwrap();
     let rows = rows.to_str().unwrap();
     let _g = slot();
     let (replay, eval, r) = (env!("CARGO_BIN_EXE_shanjie-replay"), env!("CARGO_BIN_EXE_shanjie-eval"), root());
@@ -497,7 +500,7 @@ fn recurrence_replay_agrees_with_the_cli() {
         assert!(b.iter().all(|c| c.is_ascii_digit() || b"ck\t\n".contains(c)), "{profile}: numbers only");
         let lines: Vec<String> = String::from_utf8(b).unwrap().lines().map(String::from).collect();
         let keys: usize = text.lines().map(|l| l.split('|').nth(2).unwrap().split(' ').map(|s| keys_of(s).unwrap().len()).sum::<usize>() + 1).sum();
-        assert_eq!(lines.iter().filter(|l| l.starts_with("c\t")).count(), 4, "{profile}: one line per row");
+        assert_eq!(lines.iter().filter(|l| l.starts_with("c\t")).count(), text.lines().count(), "{profile}: one line per row");
         assert_eq!(lines.iter().filter(|l| l.starts_with("k\t")).count(), keys, "{profile}: one line per key");
         assert!(lines[0].starts_with("c\t") && lines.iter().all(|l| l.split('\t').nth(1).is_some_and(|n| n.parse::<u64>().is_ok())), "{profile}");
     }

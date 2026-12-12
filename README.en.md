@@ -19,12 +19,61 @@ We want to make three things easier.
 - **Correct from the start of a word.** In the style of Yahoo! KeyKey, place the caret before 待 in 還有哪些▏待辦 to choose a different word.
 - **Remember a choice in context.** A confirmed choice can influence future rankings on this Mac while leaving the rest of the sentence open to correction.
 
-Zhiyi is an independently maintained derivative. The Mac version of Zhiyi will use its own bundle identifier and stay separate from BopoMola's update channel.
+Zhiyi is an independently maintained derivative. Zhiyi uses its own macOS bundle identifier. This build does not use BopoMola’s automatic updater.
 
-## Development status
+This is a local test build. Build it from source to try it on your Mac.
 
-This branch preserves the history of BopoMola v1.1.0. The examples above describe Zhiyi's design goals. The implementation, setup instructions and evaluation results are being prepared. Until they land, building this branch produces BopoMola. Please do not install that build as Zhiyi.
+## Try a sentence
+
+Type the Zhuyin for 還有哪些待辦. Before pressing Enter, add 公司. The new context should change 待辦 (to-do items) to 代辦 (handling something for someone), giving 還有哪些代辦公司.
+
+| Standard Taiwanese keyboard input | Expected composition |
+| --- | --- |
+| `294104cj45l4` | 代辦護照 |
+| `2u4u4wu6` | 第一題 |
+
+To change a word, put the caret **before its first character**, as in 還有哪些▏待辦. Press Space or ↓ and pick a candidate with a number key or the mouse. Esc closes the list. Enter commits the composition. Zhiyi respects manual choices and leaves committed text unchanged.
+
+## Start on macOS
+
+Use an Apple Silicon Mac running macOS 26 or later. If you already have the built apps, skip to the trial. To build from source, install Xcode, Rust, Python 3 and GitHub CLI, then sign in to GitHub CLI. See the [build requirements](CONTRIBUTING.md#建置與測試).
+
+```sh
+# Skip this download if all verified model files are already present.
+bash scripts/fetch-models.sh
+make zhiyi-bopomo-check
+```
+
+1. **Try it first.** Open `build/知意注音試打.app` and click a sample or start typing. The trial leaves your system input sources unchanged.
+2. **Install.** Double-click `build/安裝知意注音.command`. If Zhiyi is missing from the enabled sources, go to System Settings → Keyboard → Text Input → Edit, click **+**, then choose **Chinese, Traditional → Zhiyi Bopomo**.
+3. **Verify real input.** In a blank TextEdit document, turn off uppercase lock and press Control–Space to switch to Zhiyi. Press the physical number-row key `2` to see ㄉ, then type `u4u4wu6` to get 第一題.
+
+See [switching input sources](ZhiyiBopomo.md#中英切換與圖示), [typing examples](ZhiyiBopomo.md#實機試打), [updating](ZhiyiBopomo.md#更新與輸入來源) and [learning data and recovery](ZhiyiBopomo.md#選字記憶與版本復原) in the Traditional Chinese guide.
+
+## If an app switches back to ABC
+
+If switching fails everywhere, turn off Caps Lock and leave any password field. If you previously used an older Zhiyi build, run `swift scripts/zhiyi-registration.swift`. Only if it reports `LEGACY_BUNDLE`, run `swift scripts/zhiyi-registration.swift --repair`. Select Zhiyi and press the number-row `2` to check for ㄉ. See the [registration notes](ZhiyiBopomo.md#新舊識別碼混用).
+
+If TextEdit works, focus a text field in each affected app and leave it running. From the project root, run this read-only check with the names of the processes you want to inspect.
+
+```sh
+python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
+```
+
+If the shared catalog shows `CURRENT` but an app shows `LEGACY_ONLY`, save your work, quit that app with ⌘Q and reopen it. `UNKNOWN` means the tool could not verify the loaded catalog. Try typing in the app’s search field. Leave its caches intact.
+
+If the issue persists, follow the [keyboard catalog troubleshooting guide](ZhiyiBopomo.md#只有部分-app-能打注音). Routine updates retain the same identifier and should not require clearing caches.
+
+## Predictions, privacy and platform support
+
+- **Word choice.** Zhiyi uses a local lexicon, language models and learned preferences. Context availability depends on the host app and its text field. See the [evaluation and known errors](eval/zhiyi-bopomo/README.md).
+- **Privacy.** Zhiyi processes your typing locally. Use anonymized examples when reporting issues and keep your learning file private.
+- **Windows.** The Rust core is shared. A standalone Zhiyi input method for Windows has not been released. See the [Windows verification plan](ZhiyiBopomo.md#windows-與後續發布).
 
 ## Credits and licensing
 
-Thanks to Nanako0129 and the BopoMola contributors. The code uses [Apache-2.0](LICENSE). Dictionaries, models and third-party components such as Sparkle have [separate licenses and credits](LICENSES/). Zhiyi retains the applicable licenses and is maintained separately from official BopoMola releases.
+Thanks to Nanako0129 and the contributors to [BopoMola v1.1.0](https://github.com/Nanako0129/BopoMola/tree/v1.1.0). Upstream installers are for BopoMola. To try Zhiyi, follow the build steps above.
+
+The code uses Apache-2.0. The data files have separate licenses. Several models, including 會意, use [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). When redistributing, retain the applicable licenses, credits and modification notices, and share adapted data under the applicable terms. The build script downloads model weights from upstream releases.
+
+[Changes and attribution](ZHIYI-BOPOMO-NOTICE.txt) · [Apache-2.0](LICENSE) · [Lexicons and models](LICENSES/data.md) · [VS Code localization](LICENSES/vscode-loc-MIT.txt) · [Sparkle](LICENSES/Sparkle-MIT.txt)

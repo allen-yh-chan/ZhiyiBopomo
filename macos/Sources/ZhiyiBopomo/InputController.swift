@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import Carbon
 import InputMethodKit
@@ -13,8 +14,9 @@ enum App {
 /// forwards every callback to it. IMK calls all of these on the main thread; `assumeIsolated`
 /// traps (with a static message) if that ever stops being true. IMK's headers carry no actor
 /// annotations, so this target builds in the Swift 5 language mode (Package.swift).
+// The shared IMK plist references this Objective-C runtime name.
 @objc(ShanjieInputController)
-final class ShanjieInputController: IMKInputController {
+final class ZhiyiBopomoInputController: IMKInputController {
     private var session: Session!
 
     override init!(server: IMKServer!, delegate: Any!, client inputClient: Any!) {

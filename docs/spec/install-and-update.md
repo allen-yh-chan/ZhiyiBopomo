@@ -1,4 +1,5 @@
 # 安裝與更新
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 
@@ -121,7 +122,7 @@ Sparkle 的程式碼位置、善解更新、安裝程式一律沒有 entitlement
 
 ## 3. 輸入法裡的更新檢查
 
-程式：`macos/Sources/Shanjie/Updater.swift`（接 Sparkle）、`macos/Sources/ShanjieKit/Updates.swift`（所有判斷，不依賴 Sparkle，單元測試走這裡）。
+程式：`macos/Sources/ZhiyiBopomo/Updater.swift`（接 Sparkle）、`macos/Sources/ShanjieKit/Updates.swift`（所有判斷，不依賴 Sparkle，單元測試走這裡）。
 
 ### 3.1 啟動條件
 
@@ -189,7 +190,7 @@ Sparkle 對不是主 bundle 的 host，用 host 的 bundle ID 開一個 user def
 
 ### 3.8 通知
 
-程式：判斷在 `Updates`（`shouldNotify`、`showsPermissionLine`，單元測試），接系統的是 `macos/Sources/Shanjie/UpdateNotifier.swift`。
+程式：判斷在 `Updates`（`shouldNotify`、`showsPermissionLine`，單元測試），接系統的是 `macos/Sources/ZhiyiBopomo/UpdateNotifier.swift`。
 
 - 層級：系統原生的通知（`UNUserNotificationCenter`），由輸入法程序發出；樣式、橫幅、通知中心、勿擾與專注模式都由系統決定。不自己畫提示視窗（打字時跳視窗會搶焦點，§3.2）；Sparkle 的溫和提醒只在善解更新裡，而它平常不在執行。不需要新的 entitlement（§2.3 仍是三個鍵）。
 - 何時發：背景檢查（`tick`）查到新版本，而且「有新版本時通知我」與「自動檢查更新」都開著。背景檢查一天最多一次（§3.2），所以同一版每天最多一則，直到更新或關掉開關。「立即檢查」與「更新到 X」查到新版本不發（使用者正看著關於頁）。`Updates` 在開始一次檢查時記下是不是背景檢查，`finished` 讀完就清掉。

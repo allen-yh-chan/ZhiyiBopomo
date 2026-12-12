@@ -1,3 +1,4 @@
+/* Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). */
 /*
  * shanjie core C ABI (docs/spec/c-abi.md §1). Implemented in core/src/ffi.rs; link libcore.a.
  *
@@ -210,6 +211,9 @@ int32_t shanjie_engine_set_prediction(ShanjieEngine *engine, uint32_t enabled, S
 //   current setting on every output, so a row on screen is re-rendered in the new orientation in the snapshot (value 2
 //   when vertical). In the entered vertical row Up / Down move the selection (stopping at both ends). Call it after every engine creation, like set_prediction.
 int32_t shanjie_engine_set_candidate_vertical(ShanjieEngine *engine, uint32_t enabled, ShanjieOutput **out); // 0 or 1; returns a snapshot
+// Scheme 0, completed syllables: Space/Down select from the caret (last unit at End).
+// Applies on the next open. Default 0. Returns 0 on success, 1 on NULL, 2 unless enabled is 0 or 1.
+int32_t shanjie_engine_set_forward_selection(ShanjieEngine *engine, uint32_t enabled);
 // key-scheme (docs/spec/keys-and-composition.md §4.1, the `m` rows): set_key_scheme 0 or 1 (2 otherwise, state unchanged), default 0, like
 //   set_candidate_vertical in its codes and its snapshot (handled 1, commit ""); 1 when engine or out is NULL. 0 is the key rules
 //   as they are (the macOS shell never calls this). 1 adds the Microsoft Zhuyin habits the Windows text service uses: Enter and Shift+Enter

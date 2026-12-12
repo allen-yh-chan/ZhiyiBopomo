@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import CShanjie
 import Dispatch
 import Foundation
@@ -19,7 +20,7 @@ public protocol PackBuilder: AnyObject {
 /// The app's builder: one serial `.utility` queue with a fixed label, built like `QueueRerankRunner` (whose queue is `.userInitiated`: the
 /// user waits at the composition for a rerank, never for a pack build). The result comes back through `DispatchQueue.main.async`.
 public final class QueuePackBuilder: PackBuilder {
-    private let queue = DispatchQueue(label: "com.nyanako.inputmethod.shanjie.packbuild", qos: .utility)
+    private let queue = DispatchQueue(label: "\(Log.subsystem).packbuild", qos: .utility)
 
     public init() {}
 

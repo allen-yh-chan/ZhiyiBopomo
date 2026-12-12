@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import CShanjie
 import XCTest
@@ -56,8 +57,17 @@ enum TestData {
         guard fm.isExecutableFile(atPath: cli.path),
               (try? fm.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
               let names = try? fm.contentsOfDirectory(atPath: src.path) else { return nil }
+        // The build tree can move with the checkout. Only replace links, never real files.
         for n in names where n != lexiconBinName && n != predidxBinName {
-            try? fm.createSymbolicLink(at: dir.appendingPathComponent(n), withDestinationURL: src.appendingPathComponent(n))  // exists already: same link
+            let link = dir.appendingPathComponent(n).path
+            let target = "../../../data/lexicon/\(n)"
+            do {
+                if let existing = try? fm.destinationOfSymbolicLink(atPath: link) {
+                    if existing == target { continue }
+                    try fm.removeItem(atPath: link)
+                }
+                try fm.createSymbolicLink(atPath: link, withDestinationPath: target)
+            } catch { return nil }
         }
         func run(_ args: [String]) -> Bool {
             let p = Process()

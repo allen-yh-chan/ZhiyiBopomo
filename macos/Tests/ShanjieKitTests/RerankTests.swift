@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import XCTest
 @testable import ShanjieKit
@@ -40,12 +41,13 @@ final class RerankTests: XCTestCase {
     /// The shipped default is on (docs/spec/semantic-rerank.md §1.2, §8.2); every test but the default's own still switches rerank on explicitly, through
     /// a stored true.
     private func makeShell(store: RerankStore = MemoryRerankStore(true), runner: RerankRunner, demote: DemoteStore = MemoryDemoteStore(),
-                           frees: FreeCounter, resources: URL? = nil) -> Shell {
+                           frees: FreeCounter, resources: URL? = nil, forwardSelection: Bool = false) -> Shell {
         let shell = Shell(resources: resources ?? self.resources, panel: FakePanel(), isSecureInput: { false }, layoutStore: MemoryLayoutStore(),
                           learningDirectory: nil, dialogs: FakeDialogs(), demoteStore: demote, predictionStore: MemoryPredictionStore(),
                           abbreviationStore: MemoryAbbreviationStore(), englishStore: MemoryEnglishStore(overwrite: true), acgPackStore: MemoryAcgPackStore(), quotePackStore: MemoryQuotePackStore(), glassTintStore: MemoryGlassTintStore(),
                           candidateOrientationStore: MemoryCandidateOrientationStore(), rerankStore: store, rerankRunner: runner,
-                          profileModeStore: MemoryProfileModeStore(), appProfileStore: MemoryAppProfileStore(), spacingStore: MemorySpacingStore())
+                          profileModeStore: MemoryProfileModeStore(), appProfileStore: MemoryAppProfileStore(),
+                          forwardSelection: forwardSelection, spacingStore: MemorySpacingStore())
         XCTAssertNotNil(shell.engine)
         shell.rerankFree = frees.free  // before any job is taken (build() takes none)
         return shell
@@ -85,6 +87,65 @@ final class RerankTests: XCTestCase {
         off.runner.drain()
         XCTAssertEqual(off.c.client.marked, DeviceRow.ngram)
         XCTAssertNotEqual(DeviceRow.ngram, DeviceRow.reranked)
+    }
+
+    /// Simulated IMK clients exercise the actual macOS event map, app defaults, context read,
+    /// async queue and commit. This does not prove a third-party app exposes its document.
+    func testZhiyiBopomoAcrossClientProfiles() throws {
+        let packed = try XCTUnwrap(TestData.resources())
+        try TestData.addBundledPack(to: packed)
+        let runner = HeldRerankRunner(), frees = FreeCounter()
+        counters.append(frees)
+        let apps = ["com.apple.TextEdit", "com.microsoft.VSCode", "com.google.Chrome", "com.microsoft.Word", "com.microsoft.teams2",
+                    "jp.naver.line.mac", "com.openai.chat", "com.openai.codex"]
+        let cases = [
+            ("", "c96u.3s83vu, 294104", "還有哪些待辦"),
+            ("", "c96u.3s83vu, 294104ej/ n ", "還有哪些代辦公司"),
+            ("新增一筆待辦，", "294104cj45l4", "代辦護照"),
+            ("新增一筆待辦，", "2941045/4ru04", "代辦證件"),
+            ("", "t/6g4u3ru/ 1j4gj3", "程式已經部署"),
+            ("", "t/6g4u3ru/ 1j4gj4", "程式已經部署"),
+            ("", Layouts.keys("ㄓㄜˋ ㄗㄨㄛˋ ㄔㄥˊ ㄕˋ", eten: false), "這座城市"),
+            ("", "2u4u wu6", "第一題"),
+            ("", "2u4u6wu6", "第一題"),
+            ("", "2u4u4wu6", "第一題"),
+            ("", "562k6u4wu6", "值得一提"),
+            (String(repeating: "今天正在整理專案。", count: 20) + "PR #57", "294104", "待辦"),
+            ("請旅行社", "294104", "代辦")
+        ]
+        for bundle in apps {
+            // Each manual correction teaches the in-memory learner. Start every client with the same empty history.
+            let shell = makeShell(runner: runner, frees: frees, resources: packed, forwardSelection: true)
+            for (before, keys, expected) in cases {
+                let c = Controller(shell, bundle: bundle)
+                c.client.before = before
+                c.session.activate()
+                XCTAssertTrue(c.type(keys).allSatisfy { $0 }, bundle)
+                runner.drain()
+                XCTAssertEqual(c.client.marked, expected, bundle)
+                XCTAssertEqual(c.client.text, "", "No early commit in \(bundle)")
+                c.press(Keys.enter)
+                XCTAssertEqual(c.client.text, expected, bundle)
+                XCTAssertEqual(c.client.before, before, bundle)
+                c.session.deactivate()
+            }
+            let c = Controller(shell, bundle: bundle)
+            c.session.activate()
+            c.type("c96u.3s83vu, 294104")
+            runner.drain()
+            XCTAssertEqual(c.client.marked, "還有哪些待辦", bundle)
+            c.press(Self.leftArrow) // Left twice to put the caret before 待.
+            c.press(Self.leftArrow)
+            c.press(Keys.space)
+            let index = try XCTUnwrap(c.panel.items.firstIndex(of: "代辦"), bundle)
+            c.type(String(index + 1))
+            XCTAssertEqual(c.client.marked, "還有哪些代辦", bundle)
+            c.type("a87")
+            runner.drain()
+            c.press(Keys.enter)
+            XCTAssertEqual(c.client.text, "還有哪些代辦嗎", bundle)
+            c.session.deactivate()
+        }
     }
 
     // MARK: the queue

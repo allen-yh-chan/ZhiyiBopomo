@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import ShanjieKit
 import SwiftUI
@@ -120,7 +121,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let w = SettingsNSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         w.titlebarAppearsTransparent = true
         w.contentView = container
-        w.title = "善解設定"
+        w.title = "\(MenuEntry.Text.product)設定"
         w.isOpaque = false
         w.backgroundColor = .clear
         w.isReleasedWhenClosed = false
@@ -244,7 +245,7 @@ struct SidebarFooter: View {
     private static var appName: String {
         let localized = (Bundle.main.localizedInfoDictionary?["CFBundleDisplayName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let plain = (Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return localized ?? plain ?? "善解"
+        return localized ?? plain ?? MenuEntry.Text.product
     }
 
     var body: some View {
@@ -392,7 +393,7 @@ struct SettingsPageForm: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("個別設定的 App")
                     if model.appProfiles.isEmpty {
-                        Text("在 App 裡打開善解選單，勾選「\(MenuEntry.Text.appChat)」，就會列在這裡。")
+                        Text("在 App 裡打開\(MenuEntry.Text.product)選單，勾選「\(MenuEntry.Text.appChat)」，就會列在這裡。")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
                         ForEach(appLabels.sorted(model.appProfiles), id: \.row.bundle) { item in
@@ -602,14 +603,32 @@ private struct AboutSections: View {
     @ObservedObject var updates: Updates
 
     var body: some View {
-        Section("善解輸入法") {
+        Section(ZhiyiBopomo.isInputMethod ? ZhiyiBopomo.title : "善解輸入法") {
+            if ZhiyiBopomo.isInputMethod {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ZhiyiBopomo.tagline).font(.headline)
+                    Text(ZhiyiBopomo.englishTagline).foregroundStyle(.secondary)
+                }
+            }
             LabeledContent("版本", value: updates.versionText)
+            if ZhiyiBopomo.isInputMethod {
+                Text("本機測試版，基於善解輸入法修改。請從原始碼更新。")
+            }
         }
         if !Self.models.isEmpty {
             Section("模型") {
                 ForEach(Self.models, id: \.file) { LabeledContent($0.name, value: $0.code) }
             }
         }
+        if !ZhiyiBopomo.isInputMethod { updateSection }
+        Section {
+            Link("bopomola.dev", destination: Self.site)
+            Text("程式以 Apache-2.0 授權釋出，內含的 Sparkle 是 MIT；詞庫與模型的授權與出處在 App 的 Resources/LICENSES。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var updateSection: some View {
         Section("更新") {
             Toggle("自動檢查更新", isOn: Binding(get: { updates.autoCheck }, set: { updates.setAutoCheck($0) }))
             Text(UpdateText.autoCheckNote).font(.caption).foregroundStyle(.secondary)
@@ -636,11 +655,6 @@ private struct AboutSections: View {
                         .disabled(updates.checking)
                 }
             }
-        }
-        Section {
-            Link("bopomola.dev", destination: Self.site)
-            Text("程式以 Apache-2.0 授權釋出，內含的 Sparkle 是 MIT；詞庫與模型的授權與出處在 App 的 Resources/LICENSES。")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

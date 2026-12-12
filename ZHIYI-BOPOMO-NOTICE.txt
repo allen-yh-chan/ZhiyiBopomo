@@ -1,0 +1,20 @@
+知意注音 (Zhiyi Bopomo) — changes and attribution
+
+Derived from BopoMola (善解輸入法), Nanako0129 and contributors.
+https://github.com/Nanako0129/BopoMola/tree/v1.1.0
+Upstream v1.1.0, commit c82d102a4b4bb1f03217f6bcb609861ec2c6a84b.
+The Zhiyi Bopomo project modified homophone scoring, the macOS input method,
+installation, the replay tool, learning, tests and documentation. Zhiyi Bopomo
+has its own identity and is independent of the upstream release channel.
+
+The optional IT pack uses document frequencies derived from Microsoft VS Code
+Traditional Chinese localization strings, revision c5fead91906ffa561c9d217230da3217530f57bb.
+The MIT notice is in LICENSES/vscode-loc-MIT.txt. The statistical table is generated
+by tools/zhiyi_bopomo_terms.py from those messages alone. The engine checks
+candidate pairs against its active lexicon at run time. No remote service
+receives user input.
+
+The accompanying Apache-2.0 LICENSE applies to the program. See LICENSES/data.md,
+the attribution files and the individual notices here for the separate
+licenses of the lexicons, models and bundled components. The comparison
+engines and their model packages are not part of this application.

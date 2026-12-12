@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S2c: port of reference/proto/lm.py (SJLM0001 reader, bigram scoring, cap_overlay, LM beam decode).
 //! The Python code is ground truth; float operation order is kept on purpose (no fusing or reordering).
 //! R2: errors carry no content; nothing here formats input text.
@@ -2106,6 +2107,7 @@ pub const POOL_RECUR_MIN_CHARS: usize = 32;
 #[derive(Default)]
 pub struct RecurGrams {
     pairs: HashSet<(char, char)>,
+    topic: crate::context::Topic,
     /// The scalar values of the context after the `RECUR_CHARS` cut (0 to `RECUR_CHARS`); `pool_bonus` compares it with `POOL_RECUR_MIN_CHARS`.
     chars: usize,
 }
@@ -2115,7 +2117,8 @@ impl RecurGrams {
     pub fn from_text(text: &str) -> RecurGrams {
         let cs: Vec<char> = text.chars().rev().take(RECUR_CHARS).collect::<Vec<_>>().into_iter().rev().collect();
         let han = crate::learn::is_han;
-        RecurGrams { pairs: cs.windows(2).filter(|w| han(w[0]) && han(w[1])).map(|w| (w[0], w[1])).collect(), chars: cs.len() }
+        let topic = crate::context::Topic::from_text(&cs.iter().collect::<String>());
+        RecurGrams { pairs: cs.windows(2).filter(|w| han(w[0]) && han(w[1])).map(|w| (w[0], w[1])).collect(), chars: cs.len(), topic }
     }
     /// docs/spec/semantic-rerank.md §3.1.1: what a pool candidate whose shown text is `surface` gains on its n-gram score,
     /// `POOL_RECUR_GAMMA` times the positions of `surface` whose adjacent pair is in the set, when the context held at least `POOL_RECUR_MIN_CHARS`
@@ -2275,6 +2278,8 @@ pub fn decode_segment_fuzzy<'a>(
     tone3: Option<(&[crate::tone3::Pos], f64)>,
     mixed: Option<MixedEdges<'_, 'a>>,
 ) -> Result<Vec<Scored<'a>>, Error> {
+    // An ASCII-only left context (for example a PR number) can give a topic without Han pairs.
+    let topic = recur.map(|r| r.topic).unwrap_or_default();
     let recur = recur.filter(|r| !r.is_empty());
     let boost = lex.boost_now();
     let base = &*lex.base;
@@ -2399,6 +2404,7 @@ pub fn decode_segment_fuzzy<'a>(
                 // Lexicon entries (`Some(position)`), then the new words (`None`: no learned boost, no demotion).
                 let items = entries.into_iter().map(|(p, extra)| (Some(p), extra, lex.word_of(lex.cent(p)), lex.cent(p).score));
                 for (p, extra, word, lp0) in items.chain(fresh.iter().map(|&(w, lp)| (None, false, w, lp))) {
+                    let hint = crate::context::Hint::for_edge(word, &syls[..i], &syls[i..], topic);
                     let (wid, pb0) = (lex.model_id(lm, word), pow10(lp0));
                     // Context recurrence (docs/spec/decoder.md §4.6): the pairs inside the word, once per word.
                     let (in_word, first) = recur.map_or((0, None), |r| (r.hits(word), word.chars().next()));
@@ -2476,6 +2482,13 @@ pub fn decode_segment_fuzzy<'a>(
                             (Some(r), Some(f), Some(l)) => delta - RECUR_BETA * (in_word + usize::from(r.pairs.contains(&(l, f)))) as f64,
                             (Some(_), ..) => delta - RECUR_BETA * in_word as f64,
                             _ => delta,
+                        };
+                        // Keep the context score on the path through neural reranking. Defer to
+                        // learned choices for this reading and history, including a competing word.
+                        let delta = if learned.is_some() && !hits[hits_of[hi]].1.is_empty() {
+                            delta
+                        } else {
+                            delta - hint.bonus(&h.surface)
                         };
                         let sc = h.score + (term - delta) + if was_boosted { 0.0 } else { rd_term };
                         let before = if tri_on { h.words.last().map_or(start, |w| w.0) } else { "" };

@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import CShanjie
 import Synchronization
@@ -6,7 +7,7 @@ import os
 /// R2 (docs/spec/macos-shell.md §6): messages are static strings and C ABI return codes only.
 /// No other value is ever interpolated, `.public` is never used, and nothing else logs.
 enum Log {
-    static let subsystem = "com.nyanako.inputmethod.shanjie"
+    static let subsystem = ZhiyiBopomo.isInputMethod ? ZhiyiBopomo.bundleID : "com.nyanako.inputmethod.shanjie"
     static let shell = Logger(subsystem: subsystem, category: "shell")
 }
 
@@ -479,7 +480,7 @@ private final class QueueRerankHandle: RerankHandle {
 /// back through `DispatchQueue.main.async`, or the main thread is woken by this job's semaphore, which is signalled only after
 /// `run()` returned (Enter's bounded wait, `wait(_:until:)`, docs/spec/keys-and-composition.md §7.3). The main thread otherwise never waits for the queue.
 public final class QueueRerankRunner: RerankRunner {
-    private let queue = DispatchQueue(label: "com.nyanako.inputmethod.shanjie.rerank", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "\(Log.subsystem).rerank", qos: .userInitiated)
 
     public init() {}
 
@@ -517,7 +518,7 @@ public protocol PredRunner: AnyObject {
 /// the row they typed for. The closure holds the job wrapper, never its pointer, until run returns; the code comes back through `DispatchQueue.main.async`, which orders the
 /// background run before the main-thread apply (`PredJob` invariant 2).
 public final class QueuePredRunner: PredRunner {
-    private let queue = DispatchQueue(label: "com.nyanako.inputmethod.shanjie.prediction", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "\(Log.subsystem).prediction", qos: .userInteractive)
 
     public init() {}
 
@@ -671,6 +672,7 @@ public final class Shell {
     /// Whether the abbreviation switch is offered at all (menu item, settings toggle). The app passes `shipsAbbreviation`. Hidden
     /// means always off; the stored value is neither read nor written.
     public let showsAbbreviation: Bool
+    private let forwardSelection: Bool
     /// What the app passes as `showsAbbreviation`: the switch is offered (default off), with the key-order composer, the fixed R3
     /// cuts and the mixed row of docs/spec/prediction.md §6. The macOS shell never turns the candidate length cap on (§7: iOS only).
     public static let shipsAbbreviation = true
@@ -1135,6 +1137,7 @@ public final class Shell {
                 punctuationTable: URL = PunctuationTable.systemURL,
                 punctuationNames: URL = PunctuationNames.systemURL,
                 showsAbbreviation: Bool = true,
+                forwardSelection: Bool = ZhiyiBopomo.isInputMethod,
                 spacingStore: SpacingStore,
                 itPackStore: ItPackStore = MemoryItPackStore(),
                 beautyPackStore: BeautyPackStore = MemoryBeautyPackStore(),
@@ -1150,6 +1153,7 @@ public final class Shell {
                 predictionAsyncStore: PredictionAsyncStore = MemoryPredictionAsyncStore(),
                 predRunner: PredRunner = QueuePredRunner()) {
         self.resources = resources
+        self.forwardSelection = forwardSelection
         self.predictionAsyncStore = predictionAsyncStore
         self.predRunner = predRunner
         diag = DiagLog(store: diagLogStore)
@@ -1896,6 +1900,10 @@ public final class Shell {
         tone3Sent.append(tone3On)
         if case .failed(let c) = e.setTone3(tone3On) {
             Log.shell.error("shanjie_engine_set_tone3 failed, code \(c)")
+        }
+        if forwardSelection {
+            let code = e.setForwardSelection(true)
+            if code != 0 { Log.shell.error("shanjie_engine_set_forward_selection failed, code \(code)") }
         }
         // Same for the candidate window's orientation (docs/spec/macos-shell.md §8.6.2).
         if case .failed(let c) = e.setCandidateVertical(candidateVertical) {

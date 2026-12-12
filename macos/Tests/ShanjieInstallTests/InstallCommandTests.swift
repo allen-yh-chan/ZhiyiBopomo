@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import ShanjieInstall
 import XCTest
 
@@ -25,6 +26,15 @@ final class InstallCommandTests: XCTestCase {
     func testModeNotListedExitsThree() {
         let r = InstallCommand.report(.init(outcome: .modeNotListed), acceptedAfterWait: false)
         XCTAssertEqual(r, .init(exitCode: 3, messages: ["install: the input mode is not listed yet", steps]))
+    }
+
+    func testZhiyiBopomoInstructionsMatchTheEnglishInputSource() {
+        for outcome in [Registration.Outcome.modeNotListed, .notAccepted] {
+            let result = InstallCommand.report(.init(outcome: outcome), acceptedAfterWait: false,
+                                               productName: "Zhiyi Bopomo")
+            XCTAssertEqual(result.exitCode, 3)
+            XCTAssertEqual(result.messages.last, steps.replacingOccurrences(of: "BopoMola", with: "Zhiyi Bopomo"))
+        }
     }
 
     func testFailuresExitOne() {

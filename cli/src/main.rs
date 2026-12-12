@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 use cli::common::{dev_rows, dev_rows_raw, format_rowstats, levenshtein, load_accept, load_forms, load_forms_v2, load_lenient, read_rows, read_rows_raw, root, three_field_rows};
 use core::colloquial::{self, Colloquial};
 use core::engine::{Engine, Key, KeyKind, Layout, ResetMode, capping_overlay_detailed, load_lexicon_extra_detailed, load_reading_decode, load_word_boosts, load_lexicon_packs_detailed, read_packs_detailed, PACK_ACG, PACK_BEAUTY, PACK_FILES, PACK_IT, PACK_LEGAL, PACK_MEDICAL, PACK_MEME, PACK_OOV, PACK_QUOTES};
@@ -828,6 +829,7 @@ fn run_lm(args: &[String], len: &Lenient) -> Result<(), String> {
     let recur_on = ctx_mode && recur;
     // docs/spec/semantic-rerank.md §3.1.1: the pool weight needs the decoder's term and a pool (a small model).
     let pool_on = recur_on && pool_recur && tl.is_some();
+    let software_terms = packs & PACK_IT != 0 && pdir.join("it-add.tsv").is_file();
     let want_mask_diff = mask_diff.is_some();
     let work = |i: usize| -> Result<RowOut, String> {
         let (truth, syls, ctx) = &rows[i];
@@ -835,7 +837,10 @@ fn run_lm(args: &[String], len: &Lenient) -> Result<(), String> {
         let left = if ctx_mode { Some(context_key(ctx)) } else { None };
         let start = left.as_deref().filter(|k| *k != SENTINEL).map_or("<s>", |k| history(k, &lm));
         let mut out = RowOut::default();
-        let grams = recur_on.then(|| RecurGrams::from_text(ctx));
+        let model_left = tl.as_ref().and_then(|(model, _, _)| model.left_len())
+            .filter(|_| ctx_mode).map_or_else(String::new, |n| core::learn::last_chars(ctx, n));
+        let local_context = core::engine::ambiguous_restart(&lex, &model_left, "", syls);
+        let grams = (recur_on && !local_context).then(|| RecurGrams::from_text(ctx));
         // docs/spec/decoder.md §6.6: the engine's position table (`tone3::positions`) over the row's syllables; empty with `--no-tone3`.
         let t3 = core::tone3::positions(syls, &lex, tone3);
         let t3_arg = tone3.then_some((t3.as_slice(), delta_t3));
@@ -874,7 +879,7 @@ fn run_lm(args: &[String], len: &Lenient) -> Result<(), String> {
             // context key for versions 1 to 4 (its SENTINEL is the empty k, in TinyLm::rerank), the last L characters as they are for
             // a model declaring L (docs/spec/semantic-rerank.md §5.2); without --context, no key.
             let t0 = Instant::now();
-            let key = if ctx_mode { tl.key_for_len(ctx, top0.iter().take(TOPK).map(|c| c.chars().count()).max().unwrap_or(0)) } else { String::new() };
+            let key = if ctx_mode && !local_context { tl.key_for_len(ctx, top0.iter().take(TOPK).map(|c| c.chars().count()).max().unwrap_or(0)) } else { String::new() };
             let key = key.as_str();
             // The manual mask, once, in the decoder's order with its first path as the base (the engine's `Stretch::masked`; docs/spec/decoder.md §7):
             // `manual_mask` matches the manual words against the readings that path used.
@@ -882,7 +887,8 @@ fn run_lm(args: &[String], len: &Lenient) -> Result<(), String> {
             let masked0 = manual_mask(&used, &top0, lex.manual());
             // docs/spec/semantic-rerank.md §3.1.1: the pool weight and the order it gives (`lm::pool_order`, the engine's function); `view` holds the
             // pool positions in the order the rerank sees them (the pool's own when the weight does not apply).
-            let bonus: Vec<f64> = top0.iter().map(|c| grams.as_ref().filter(|_| pool_on).map_or(0.0, |g| g.pool_bonus(c))).collect();
+            let bonus = core::engine::pool_bonuses(&top0, &masked0, grams.as_ref().filter(|_| pool_on),
+                software_terms.then_some((model_left.as_str(), &lex)));
             let reordered = pool_order(&ng0, &bonus, &masked0);
             if want_mask_diff && pool_on {
                 out.mask_diff = mask_differs(&reordered, pool_order(&ng0, &bonus, &[]).is_some(), &masked0, &top0, || {

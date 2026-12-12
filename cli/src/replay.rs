@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! E-E real-engine replay (docs/spec/evaluation.md §4): rows typed key by key through one `core::engine::Engine`
 //! built like the App's `Shell.build()`, with the user's re-picks simulated on request. Numbers only come out of here.
 use core::engine::{Engine, Key, KeyKind, Layout, Output, SinitStats, MOD_SHIFT, PACK_ACG, PACK_BEAUTY, PACK_IT, PACK_MEME, PAGE_SIZE};
@@ -275,11 +276,14 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// docs/spec/evaluation.md §4.5: from j = i + 1 rightwards (to `i` + the longest word at most), the first cursor position whose window lists an
+    /// Search from the error toward earlier word starts (forward selection) or later word ends (classic selection). Find the first window with an
     /// item that covers syllable `i` and spells the gold text over its own span; `(j, index in the window's list)`. The scan opens
     /// windows page by page up to the first such item and closes them (uncounted); it leaves the cursor at the position it stopped on.
     fn find(&mut self, i: usize, gold: &[char], len: Judge) -> Result<Option<(usize, usize)>, String> {
-        for j in i + 1..=self.n.min(i + self.max_len) {
+        let forward = self.e.forward_selection();
+        let available = if forward { i + 1 } else { self.n - i };
+        for distance in 0..self.max_len.min(available) {
+            let j = if forward { i - distance } else { i + 1 + distance };
             self.move_to(j)?;
             self.press(Key::new(KeyKind::Space), false)?;
             if self.cur().selected.is_none() {
@@ -291,7 +295,8 @@ impl Session<'_> {
                 hit = hit.or_else(|| {
                     page.iter().position(|w| {
                         let l = w.chars().count();
-                        l >= j - i && l <= j && len.apply(w) == len.apply(&gold[j - l..j].iter().collect::<String>())
+                        let span = if forward { gold.get(j..j + l) } else { j.checked_sub(l).map(|a| &gold[a..j]) };
+                        l > distance && span.is_some_and(|s| len.apply(w) == len.apply(&s.iter().collect::<String>()))
                     })
                     .map(|k| first + k)
                 });
@@ -329,7 +334,12 @@ impl Session<'_> {
             for _ in 0..idx / PAGE_SIZE {
                 self.press(Key::new(KeyKind::Space), true)?;
             }
+            let picked = self.cur().candidates.get(idx % PAGE_SIZE)
+                .ok_or("the candidate page changed after reopening")?.chars().count();
             self.press(Key::ch(char::from(b'1' + (idx % PAGE_SIZE) as u8), 0), true)?; // a digit chooses on the spot
+            if self.e.forward_selection() {
+                self.cursor = j + picked;
+            }
             *picks += 1;
             if rerank == Rerank::Each {
                 self.rerank()?;

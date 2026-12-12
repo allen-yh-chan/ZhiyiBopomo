@@ -1,4 +1,5 @@
 # 語意校正（會意、常談、前文）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 
@@ -68,6 +69,7 @@
 
 - Apple 平台（macOS；iOS 在 CI 只檢查編譯，測試只在本機模擬器跑）的矩陣乘法走 Accelerate（`cblas_sgemm`；tanh、exp 用 vForce；條件是 `target_vendor = "apple"`，核心單元測試斷言這些平台的預設後端是 Accelerate），其他平台走可攜路徑（`Backend::Plain`，純 Rust）；兩者的 LL 差小於 1e-5（核心單元測試用隨機權重斷言）。核心除了 Windows 上的 `windows-sys` 沒有外部 crate 相依。`macos/Package.swift` 的 `ShanjieKit` 因此連結 Accelerate framework（Rust 的 `#[link(kind = "framework")]` 不會帶進靜態庫）。
   - Apple 平台上 logits 有兩條路徑（模型載入時以 `sysctlbyname` 檢查 `FEAT_SME`、`FEAT_SME2` 與 `SVL = 64` 位元組並快取於 `OnceLock`；跨平台方法 `TinyLm::logits_backend()` 回傳 `LogitsBackend::Sme`、`RouteA` 或 `Plain`，不進 C ABI）：在具 ARM SME／SME2 的 macOS aarch64 機器（M4 起）上走自寫固定順序（`p = 0..K-1` 順序融合乘加、`core::arch::global_asm!`）SME kernel，其餘 Apple 機器（M1–M3、iOS 等）走路線 A（`gemm(Backend::Accelerate, ...)` 在 `m = 1` 時補一列零湊成 2 列呼叫 `cblas_sgemm` 再取第一列）。改寫的原因是 Accelerate 的 `cblas_sgemm` 在輸出有一維是 1 時會改走 `cblas_sgemv` 而改變累加順序；SME kernel 與現行 Accelerate 在 `m ≥ 2` 的輸出逐位元組相同為實測結果、由常駐單元測試守門。`qkv`、`proj`、`fc1`、`fc2` 在所有 Apple 機器上都一律走 Accelerate（經路線 A 的 `m = 1` 補列）。
+  - 知意注音在 M1 Pro、macOS 27 測得 `fc1` 的 512 × 2048 矩陣乘法於第 17 列起可能改用另一種累加順序。同一前文因此會受批次長度影響。Apple 路徑僅對此形狀分批，每批最多 16 列，尾批單列沿用既有補列。回歸測試 `item_e_probe_accelerate_is_row_count_independent` 涵蓋分界前後及末列。
   - Apple 平台每次呼叫自寫 SME kernel、Accelerate `cblas_sgemm` 與 vForce `vvtanhf`／`vvexpf` 前後，皆以 `pthread_sigmask`（`SIG_BLOCK` 取舊遮罩、`SIG_SETMASK` 還原）遮蔽可捕捉的非同步訊號（排除同步逐執行緒訊號），避免 XNU 在訊號返回時截斷 SME 的 Z 暫存器高位；`cblas_sgemm` 呼叫點並於同一閉包內以 `BLASGetThreading`／`BLASSetThreading(BLAS_THREADING_SINGLE_THREADED)`（`<vecLib/thread_api.h>`）強制逐執行緒單執行緒並於離開時還原（避免 Accelerate 分出未受呼叫端訊號遮罩涵蓋的 GCD workqueue 輔助執行緒，且因強符號連結使 Apple 目標載入下限為 macOS 15／iOS 18，目前出貨目標為 macOS 26）。
 - **可攜路徑的矩陣乘法**（`tinylm.rs` 的 `gemm_kernel`）在每一種 CPU、每一個平台算出逐位元相同的結果：
   - 不轉置的乘法（各層的線性層）：`c[i][j]` 依 `p = 0, 1, …` 的順序各加一次 `a[i][p] * b[p][j]`，乘與加分開做。
@@ -140,7 +142,7 @@ k（前文鍵）怎麼來見 5.2。k 對版本 1 到 4 的模型：`SENTINEL`（
 
 - **手動詞遮罩**（`manual_mask`，詞庫的 `manual` 詞加上重排保護詞，見 `docs/spec/lexicon-and-packs.md`）：n-gram 第一名在某些音節上用了手動詞（或 `data/lexicon/rerank-protect.tsv` 的重排保護詞，`docs/spec/lexicon-and-packs.md` §2.12）時，這些詞受保護；沒有把每個受保護詞留在同一位置的候選不可選。手動詞在別的音節上、或第一名沒用它，就不保護任何東西；沒有受保護的詞就沒有遮罩。書面與聊天、一般與常談兩條路都套用。判斷用的是第一名實際使用的讀音（相鄰鍵誤觸時是詞所經過的詞庫音節）。遮罩不在重排函式裡算：引擎建重排工作時、評測 CLI 建池時，照解碼器的順序、以解碼器的第一名為基準呼叫一次 `manual_mask`，有前文重現的加重時照 `order` 排列後交給 `rerank`／`rerank_colloquial`（3.1.1）。 引擎另有一個只對這一次工作的來源：n-gram 第一名經由中英混合詞的邊解出的漢字部分（`docs/spec/decoder.md` §4.7、§7），建工作時併進同一份遮罩（沒在段落開頭保有它的候選不可選）；它不進保護集合，第一名沒走那條邊就不存在，評測 CLI 沒有。
 - **學習項**（句首單字的紀錄，見 `docs/spec/learning.md`）：`Learning::term(ll)` 給每個候選一個相對第一名的加分：細鍵層 `EPS_SINIT_FINE·(b_i − b_0)`（兩個方向）；中鍵、粗鍵層 `EPS_SINIT_MID`、`EPS_SINIT_COARSE` 乘 `max(b_i − b_0, 0)`，且只在 `ll_i > ll_0` 時；`b` 是紀錄權重 w / (w + 1)。三層只用命中的最長一層，不相加。三檔強度共用同一組常數（學習不屬於強度）。
-- **學習守門**：某段 n-gram 第一條路徑有任何一個詞被學習加分（lp 高於該詞在該讀音下不加分時的最佳 lp）時，這段不放進工作，使用者教過的選擇不被重排改掉。句首單字紀錄（SINIT）不算加分；相鄰鍵誤觸的詞不算被教過；詞庫沒有的學到的新詞算被教過。只給評測用的 `set_learn_guard(false)`（`shanjie-replay --learn-guard off`）關閉，App 不呼叫。
+- **學習守門**依 n-gram 第一條路徑保護獲得學習加分的詞。判斷依據為 lp 高於同讀音未加分的最佳 lp。詞庫沒有的已學新詞也受保護，句首單字紀錄（SINIT）與相鄰鍵誤觸除外。傳統選字遇到這些詞時整段跳過重排。知意的字首選字在句首單字替換完成後，保留在相同音節位置仍包含每個受保護完整詞的路徑，因此同句其他字仍能重排。篩完不足兩條才跳過，`guard_skips` 只計整段因守門而跳過的次數。評測可用 `set_learn_guard(false)`（`shanjie-replay --learn-guard off`）關閉，App 不呼叫。
 
 ### 3.5 融合參數與強度
 
@@ -258,6 +260,10 @@ k（前文鍵）怎麼來見 5.2。k 對版本 1 到 4 的模型：`SENTINEL`（
 ## 6. 引擎的重排工作
 
 ### 6.1 產生
+
+知意與 `shanjie-eval` 共用 `engine::pool_bonuses`。啟用「資訊與 AI 詞」後，只查當前詞庫收錄的雙字詞。若該段已有句首單字學習候選或中英混合詞參與解碼，保留既有排序，避免重複計分。其餘情況下，[資訊詞統計](../../eval/zhiyi-bopomo/README.md#資訊詞的來源) 會參與排序。在同一位置需要一個強證據詞和至少一種未收錄寫法，若競爭詞也收錄就不加分。鄰詞依解碼第一條路徑判定。獨立雙字、接在英文字母後的開頭，或有相鄰用詞支持時可加 2 分。右邊還有後續內容且多個鄰詞支持時可加 4 分。每個候選只取最高一筆，已遮罩的候選不加分。關閉資訊詞包即停用此項，`--no-pool-recur` 只關前文重現的加分。
+
+知意注音的分句判斷見 [解碼 §4.6](decoder.md#46-前文重現項)。每段的 `local_context` 旗標決定模型看見的前文。為真時，這一段不拿前文重現加分，`key_for_len` 使用空前文，候選仍包含這一段所有已組好的字。後面各段仍可使用累積的前文和這一段選出的結果。學習紀錄與已鎖定的選字不因這個旗標而清除。
 
 `refresh_lm` 的尾端，在小模型已載入、重排開、降權表開（`jobs_on`）時，對每一段自由段：
 

@@ -1,7 +1,10 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S0 core: port of reference/proto/ime.py (lexicon, to_syllables, beam decode, learners).
 //! R2 (docs/spec/privacy.md): errors carry a kind and a length only, never input text.
 
 pub mod colloquial;
+mod context;
+mod software;
 pub mod digits;
 pub mod engine;
 pub mod english_auto;

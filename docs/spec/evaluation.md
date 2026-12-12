@@ -1,4 +1,5 @@
 # 評測與基準（現況規格）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 
@@ -295,6 +296,8 @@ shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--
 - 兩者都計數 `rewrites`：`apply_rerank` 回傳 `Some`、而且套用後的 `preedit` 和套用前不同的次數（只算語意校正造成的改字；n-gram 自己逐鍵改字不算）。`final` 每列最多 1。
 
 ### 4.5 改選模擬 `--correct`
+
+知意的 `--from-start` 使用字首選字，摘要標記為 `+from-start`。第一個不同的字在 i 時，從 j = i 開始往左找仍可涵蓋 i 的詞首。候選長度為 l 時，正解比對範圍為 `[j, j + l)`，選完游標移到 j + l。未給這個參數時使用下列詞尾選字規則。兩者共用改選次數上限、逐鍵成本和可修正性檢查。可用 `python3 tools/zhiyi_bopomo_bench.py --audit` 重現[知意回放及學習測試](../../eval/zhiyi-bopomo/README.md)。
 
 - 比對用寬鬆對照（`--strict` 時逐字）。顯示的文字與正解字數不同、或和組字區的音節數不同時不改選（一個音節對一個字才知道一次改選的範圍），記成改不了。打字中途已送出的部分不能再改，只改還在組字區的部分（和正解對應的那一段）；中途送出的字數和已完成音節數對不上時整列不改選。
 - 每一輪：找第一個不同的字的位置 i；從游標位置 j = i+1 往右（到 i 加引擎最長詞長 `max_window_len` 為止，再往右的候選窗不可能蓋住 i）找第一個「候選窗裡有一項，它的範圍蓋住 i、文字等於正解同一段」的 j（候選窗列出以游標為結尾的各種長度）。掃描時的鍵（移游標、開窗、翻頁、Esc 關窗）不計入 `actual`。

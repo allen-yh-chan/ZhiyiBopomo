@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import Carbon
 import InputMethodKit
@@ -26,7 +27,9 @@ func install() -> Int32 {
     }
     let result = Registration.run(bundleURL: Bundle.main.bundleURL, bundleID: bundleID, defaults: .standard)
     let accepted = Registration.waitUntilAccepted(result, isAccepted: { Registration.isAccepted(bundleID: bundleID) })
-    let report = InstallCommand.report(result, acceptedAfterWait: accepted)
+    // The build sets the unlocalized bundle name to the English input source name.
+    let productName = Bundle.main.infoDictionary?["CFBundleName"] as? String ?? "BopoMola"
+    let report = InstallCommand.report(result, acceptedAfterWait: accepted, productName: productName)
     for line in report.messages { say(line) }
     return report.exitCode
 }
@@ -367,13 +370,13 @@ func runServer() -> Never {
           let connection = Bundle.main.infoDictionary?["InputMethodConnectionName"] as? String,
           let resources = Bundle.main.resourceURL
     else {
-        say("shanjie: not running from the app bundle")
+        say("input method: not running from the app bundle")
         exit(1)
     }
     resetEnglishDefaults(bundleID: bundleID)
     let app = NSApplication.shared
     guard let server = IMKServer(name: connection, bundleIdentifier: bundleID) else {
-        say("shanjie: cannot create the input method server")
+        say("input method: cannot create the input method server")
         exit(1)
     }
 #if SHANJIE_TIMING
@@ -423,6 +426,6 @@ if arguments.count == 1 {
     }
     exit(MainActor.assumeIsolated { Selftest.run(resources: resources.absoluteURL) })
 } else {
-    say("usage: shanjie [install | --selftest]")
+    say(ZhiyiBopomo.isInputMethod ? "usage: ZhiyiBopomo [install | --selftest]" : "usage: shanjie [install | --selftest]")
     exit(64)
 }

@@ -1,0 +1,328 @@
+//! Replay standard physical keys through the production composer, including commit and model refresh.
+use cli::common::{load_lenient, root};
+use cli::replay::{build_engine, keys_of, replay_row, Cfg, PredAsync, Rerank};
+use core::engine::{Engine, Key, KeyKind, Output};
+use core::lm::Profile;
+
+fn engine(profile: Profile, learning: bool) -> Engine {
+    let root = root();
+    let mut engine = build_engine(
+        &root,
+        &root.join("data/lm/bigram.sjlm"),
+        Some(&root.join("data/lm/tinylm.sjtl")),
+        Some(&root.join("data/lm/colloquial.sjlm")),
+        profile,
+        learning,
+    )
+    .unwrap();
+    engine.set_forward_selection(true);
+    engine
+}
+
+#[test]
+fn tasks_agencies_and_ordinal_readings() {
+    let lenient = load_lenient().unwrap();
+    let cfg = Cfg {
+        correct: false,
+        rerank: Rerank::Each,
+        pred_async: PredAsync::Off,
+        strict: true,
+    };
+    let mut failures = vec![];
+    for profile in [Profile::Chat, Profile::Formal] {
+        let mut engine = engine(profile, false);
+        for (left, gold, reading) in [
+            ("", "還有哪些待辦", "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ"),
+            ("還有哪些", "待辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("請整理這個 PR 的", "待辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("PR #57", "待辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("請旅行社", "代辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("", "新增一筆待辦", "ㄒㄧㄣ ㄗㄥ ㄧˋ ㄅㄧˇ ㄉㄞˋ ㄅㄢˋ"),
+            ("幫我把剩下的", "待辦列出來", "ㄉㄞˋ ㄅㄢˋ ㄌㄧㄝˋ ㄔㄨ ㄌㄞˊ"),
+            (
+                "",
+                "團隊的待辦都完成了嗎",
+                "ㄊㄨㄢˊ ㄉㄨㄟˋ ㄉㄜ˙ ㄉㄞˋ ㄅㄢˋ ㄉㄡ ㄨㄢˊ ㄔㄥˊ ㄌㄜ˙ ㄇㄚ˙",
+            ),
+            ("新增一筆", "待辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("團隊請專人", "代辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("團隊的", "代辦公司", "ㄉㄞˋ ㄅㄢˋ ㄍㄨㄥ ㄙ"),
+            ("這個專案可以請人", "代辦", "ㄉㄞˋ ㄅㄢˋ"),
+            ("請旅行社把", "代辦費列出來", "ㄉㄞˋ ㄅㄢˋ ㄈㄟˋ ㄌㄧㄝˋ ㄔㄨ ㄌㄞˊ"),
+            ("", "代辦護照", "ㄉㄞˋ ㄅㄢˋ ㄏㄨˋ ㄓㄠˋ"),
+            (
+                "",
+                "新增一筆待辦，代辦護照",
+                "ㄒㄧㄣ ㄗㄥ ㄧˋ ㄅㄧˇ ㄉㄞˋ ㄅㄢˋ ， ㄉㄞˋ ㄅㄢˋ ㄏㄨˋ ㄓㄠˋ",
+            ),
+            ("新增一筆待辦，", "代辦護照", "ㄉㄞˋ ㄅㄢˋ ㄏㄨˋ ㄓㄠˋ"),
+            ("新增一筆待辦", "，代辦護照", "， ㄉㄞˋ ㄅㄢˋ ㄏㄨˋ ㄓㄠˋ"),
+            ("新增一筆待辦，", "代辦簽證", "ㄉㄞˋ ㄅㄢˋ ㄑㄧㄢ ㄓㄥˋ"),
+            ("新增一筆待辦，", "代辦證件", "ㄉㄞˋ ㄅㄢˋ ㄓㄥˋ ㄐㄧㄢˋ"),
+            ("新增一筆待辦，", "代辦貸款", "ㄉㄞˋ ㄅㄢˋ ㄉㄞˋ ㄎㄨㄢˇ"),
+            ("新增一筆待辦，", "代辦保險", "ㄉㄞˋ ㄅㄢˋ ㄅㄠˇ ㄒㄧㄢˇ"),
+            ("現場反應，", "反映意見", "ㄈㄢˇ ㄧㄥˋ ㄧˋ ㄐㄧㄢˋ"),
+            ("向老師反映，", "反應速度", "ㄈㄢˇ ㄧㄥˋ ㄙㄨˋ ㄉㄨˋ"),
+            ("新增一筆待辦，", "代辦公司", "ㄉㄞˋ ㄅㄢˋ ㄍㄨㄥ ㄙ"),
+            ("新增一筆待辦，", "待辦事項", "ㄉㄞˋ ㄅㄢˋ ㄕˋ ㄒㄧㄤˋ"),
+            ("新增一筆待辦，", "待辦清單", "ㄉㄞˋ ㄅㄢˋ ㄑㄧㄥ ㄉㄢ"),
+            ("請人代辦護照，", "新增一筆待辦", "ㄒㄧㄣ ㄗㄥ ㄧˋ ㄅㄧˇ ㄉㄞˋ ㄅㄢˋ"),
+            ("", "專案還有待辦嗎", "ㄓㄨㄢ ㄢˋ ㄏㄞˊ ㄧㄡˇ ㄉㄞˋ ㄅㄢˋ ㄇㄚ˙"),
+            (
+                "這些都是今天工作會議上需要完成的項目，請你幫我把以下的任務新增一筆待辦，",
+                "代辦護照",
+                "ㄉㄞˋ ㄅㄢˋ ㄏㄨˋ ㄓㄠˋ",
+            ),
+            ("", "還有哪些代辦公司", "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ ㄍㄨㄥ ㄙ"),
+            ("", "第一題", "ㄉㄧˋ ㄧ ㄊㄧˊ"),
+            ("", "第一題", "ㄉㄧˋ ㄧˊ ㄊㄧˊ"),
+            ("", "第一題", "ㄉㄧˋ ㄧˋ ㄊㄧˊ"),
+            ("", "第一題的答案", "ㄉㄧˋ ㄧˊ ㄊㄧˊ ㄉㄜ˙ ㄉㄚˊ ㄢˋ"),
+            ("", "討論這個議題", "ㄊㄠˇ ㄌㄨㄣˋ ㄓㄜˋ ㄍㄜ˙ ㄧˋ ㄊㄧˊ"),
+            ("", "值得一提", "ㄓˊ ㄉㄜˊ ㄧˋ ㄊㄧˊ"),
+            ("", "在地議題", "ㄗㄞˋ ㄉㄧˋ ㄧˋ ㄊㄧˊ"),
+            ("", "土地議題", "ㄊㄨˇ ㄉㄧˋ ㄧˋ ㄊㄧˊ"),
+            ("", "程式已經部署", "ㄔㄥˊ ㄕˋ ㄧˇ ㄐㄧㄥ ㄅㄨˋ ㄕㄨˇ"),
+            ("", "城市發展", "ㄔㄥˊ ㄕˋ ㄈㄚ ㄓㄢˇ"),
+        ] {
+            let syllables: Vec<_> = reading.split_whitespace().map(String::from).collect();
+            let result = replay_row(&mut engine, left, &syllables, gold, &lenient, cfg).unwrap();
+            if !result.first_ok || !result.final_ok {
+                failures.push((profile, left, gold, reading, result.first));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+fn type_reading(engine: &mut Engine, reading: &str) -> Output {
+    let mut output = None;
+    for key in reading.split_whitespace().flat_map(|s| keys_of(s).unwrap()) {
+        let mut current = engine.key(key).unwrap();
+        assert!(current.commit.is_empty());
+        if let Some(job) = engine.take_rerank_job() {
+            if let Some(update) = engine.apply_rerank(job.run()).unwrap() {
+                current = update;
+            }
+        }
+        output = Some(current);
+    }
+    output.unwrap()
+}
+
+#[test]
+fn software_words_must_compete_with_everyday_homophones() {
+    let mut engine = engine(Profile::Chat, false);
+    let mut failures = Vec::new();
+    for (left, expected, reading) in [
+        ("", "程式已經部署", "ㄔㄥˊ ㄕˋ ㄧˇ ㄐㄧㄥ ㄅㄨˋ ㄕㄨˋ"),
+        ("", "這座城市", "ㄓㄜˋ ㄗㄨㄛˋ ㄔㄥˊ ㄕˋ"),
+        ("", "對齊", "ㄉㄨㄟˋ ㄑㄧˊ"),
+        ("底下也沒有app", "圖示在", "ㄊㄨˊ ㄕˋ ㄗㄞˋ"),
+        (
+            "",
+            "這個版本已經上線",
+            "ㄓㄜˋ ㄍㄜ˙ ㄅㄢˇ ㄅㄣˇ ㄧˇ ㄐㄧㄥ ㄕㄤˋ ㄒㄧㄢˋ",
+        ),
+        ("", "這些待辦交給我", "ㄓㄜˋ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ ㄐㄧㄠ ㄍㄟˇ ㄨㄛˇ"),
+        ("", "這些代辦公司", "ㄓㄜˋ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ ㄍㄨㄥ ㄙ"),
+        (
+            "",
+            "附近還有哪些代辦服務",
+            "ㄈㄨˋ ㄐㄧㄣˋ ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ ㄈㄨˊ ㄨˋ",
+        ),
+        (
+            "可以先放著，",
+            "等到有專案需要用再合併",
+            "ㄉㄥˇ ㄉㄠˋ ㄧㄡˇ ㄓㄨㄢ ㄢˋ ㄒㄩ ㄧㄠˋ ㄩㄥˋ ㄗㄞˋ ㄏㄜˊ ㄅㄧㄥˋ",
+        ),
+    ] {
+        engine.set_left_context(left);
+        let preedit = type_reading(&mut engine, reading).preedit;
+        let committed = engine.key(Key::new(KeyKind::Enter)).unwrap().commit;
+        if preedit != expected || committed != expected {
+            failures.push((expected, preedit, committed));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn replay_corrects_from_the_start_and_tracks_the_cursor_after_a_pick() {
+    let mut e = engine(Profile::Chat, true);
+    let lenient = load_lenient().unwrap();
+    let cfg = Cfg {
+        correct: true,
+        rerank: Rerank::Final,
+        pred_async: PredAsync::Off,
+        strict: true,
+    };
+    let readings: Vec<String> = "ㄉㄞˋ ㄅㄢˋ ， ㄈㄢˇ ㄧㄥˋ"
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let out = replay_row(&mut e, "還有哪些", &readings, "代辦，反映", &lenient, cfg).unwrap();
+    assert!(!out.first_ok);
+    assert_eq!(out.committed, "代辦，反映");
+    assert!(out.picks > 0);
+    let again = replay_row(&mut e, "還有哪些", &readings, "代辦，反映", &lenient, cfg).unwrap();
+    assert!(again.first_ok, "{}", again.first);
+}
+
+#[test]
+fn changing_the_last_character_never_learns_from_a_host_prefix_or_a_cancelled_pick() {
+    let mut e = engine(Profile::Chat, true);
+    let lenient = load_lenient().unwrap();
+    let cfg = Cfg {
+        correct: true,
+        rerank: Rerank::Final,
+        pred_async: PredAsync::Off,
+        strict: true,
+    };
+    let syllables = vec!["ㄧㄥˋ".to_string()];
+    let host = replay_row(&mut e, "反", &syllables, "映", &lenient, cfg).unwrap();
+    assert_eq!(host.committed, "映");
+    assert!(e.learner().records().is_empty());
+    e.set_left_context("");
+    type_reading(&mut e, "ㄈㄢˇ ㄧㄥˋ");
+    e.key(Key::new(KeyKind::Left)).unwrap();
+    let page = e.key(Key::new(KeyKind::Space)).unwrap();
+    let index = page.candidates.iter().position(|item| item == "映").unwrap();
+    e.pick(index).unwrap();
+    assert!(e.learner().records().is_empty());
+    e.set_learning(false);
+    e.set_learning(true);
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    assert!(e.learner().records().is_empty());
+}
+
+#[test]
+fn a_learned_word_does_not_disable_correction_of_the_rest() {
+    let mut e = engine(Profile::Chat, true);
+    let lenient = load_lenient().unwrap();
+    let cfg = Cfg {
+        correct: true,
+        rerank: Rerank::Final,
+        pred_async: PredAsync::Off,
+        strict: true,
+    };
+    let utterance = "我昨天叫智慧代理幫我整理信件";
+    let goal = "結果它直接把重要的那封封存了";
+    let syllables: Vec<_> = "ㄐㄧㄝˊ ㄍㄨㄛˇ ㄊㄚ ㄓˊ ㄐㄧㄝ ㄅㄚˇ ㄓㄨㄥˋ ㄧㄠˋ ㄉㄜ˙ ㄋㄚˋ ㄈㄥ ㄈㄥ ㄘㄨㄣˊ ㄌㄜ˙"
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let first = replay_row(&mut e, utterance, &syllables, goal, &lenient, cfg).unwrap();
+    assert_eq!(first.committed, goal);
+    assert!(first.picks > 0);
+    let again = replay_row(&mut e, utterance, &syllables, goal, &lenient, cfg).unwrap();
+    assert_eq!(again.first, goal, "skipped {} stretches", again.guard_skips);
+    assert_eq!(again.picks, 0);
+}
+
+#[test]
+fn new_syllables_revise_only_unlocked_text() {
+    let mut e = engine(Profile::Chat, false);
+    let list = "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ";
+    assert_eq!(type_reading(&mut e, list).preedit, "還有哪些待辦");
+    assert_eq!(type_reading(&mut e, "ㄍㄨㄥ ㄙ").preedit, "還有哪些代辦公司");
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "還有哪些代辦公司");
+
+    type_reading(&mut e, list);
+    select_last_pair(&mut e, "代辦");
+    assert_eq!(type_reading(&mut e, "ㄇㄚ˙").preedit, "還有哪些代辦嗎");
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "還有哪些代辦嗎");
+}
+
+fn select_last_pair(e: &mut Engine, word: &str) {
+    e.key(Key::new(KeyKind::Left)).unwrap();
+    e.key(Key::new(KeyKind::Left)).unwrap();
+    let mut page = e.key(Key::new(KeyKind::Space)).unwrap();
+    for _ in 0..page.total {
+        if page.candidates[page.selected.unwrap()] == word {
+            e.key(Key::new(KeyKind::Enter)).unwrap();
+            return;
+        }
+        page = e.key(Key::new(KeyKind::Right)).unwrap();
+    }
+    panic!("missing alternative {word}");
+}
+
+#[test]
+fn passport_after_a_committed_task_keeps_the_two_senses_separate() {
+    let mut e = engine(Profile::Chat, true);
+    type_reading(&mut e, "ㄒㄧㄣ ㄗㄥ ㄧˋ ㄅㄧˇ ㄉㄞˋ ㄅㄢˋ");
+    select_last_pair(&mut e, "待辦");
+    type_reading(&mut e, "，");
+    let prefix = e.key(Key::new(KeyKind::Enter)).unwrap().commit;
+    assert_eq!(prefix, "新增一筆待辦，");
+    e.set_left_context(&prefix);
+    let pair = "ㄉㄞˋ ㄅㄢˋ";
+    let passport = "ㄏㄨˋ ㄓㄠˋ";
+    assert_eq!(type_reading(&mut e, pair).preedit, "待辦");
+    assert_eq!(type_reading(&mut e, passport).preedit, "代辦護照");
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代辦護照");
+
+    // An explicit selection inside this composition still wins.
+    e.set_left_context(&prefix);
+    type_reading(&mut e, pair);
+    select_last_pair(&mut e, "待辦");
+    assert_eq!(type_reading(&mut e, passport).preedit, "待辦護照");
+}
+
+#[test]
+fn select_from_start_of_word_or_character() {
+    let mut e = engine(Profile::Chat, false);
+    type_reading(&mut e, "ㄏㄞˊ ㄧㄡˇ ㄋㄚˇ ㄒㄧㄝ ㄉㄞˋ ㄅㄢˋ ㄇㄚ˙");
+    e.key(Key::new(KeyKind::Left)).unwrap();
+    for open in [KeyKind::Space, KeyKind::Down] {
+        e.key(Key::new(KeyKind::Left)).unwrap();
+        e.key(Key::new(KeyKind::Left)).unwrap();
+        let page = e.key(Key::new(open)).unwrap();
+        assert_eq!(page.cursor_utf16, 4);
+        assert_eq!(page.active_span_utf16_start, 4, "{:?}", page.candidates);
+        let want = if open == KeyKind::Space { "代辦" } else { "待辦" };
+        let index = page.candidates.iter().position(|w| w == want).unwrap();
+        let picked = e.pick(index).unwrap().unwrap();
+        assert_eq!(picked.preedit, format!("還有哪些{want}嗎"));
+        assert_eq!(picked.cursor_utf16, 6);
+    }
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    type_reading(&mut e, "ㄉㄧˋ ㄧˋ ㄊㄧˊ");
+    for position in [KeyKind::End, KeyKind::Left] {
+        e.key(Key::new(position)).unwrap();
+        let page = e.key(Key::new(KeyKind::Down)).unwrap();
+        assert_eq!((page.active_span_utf16_start, page.active_span_utf16_len), (2, 1));
+        assert!(page.candidates.iter().any(|w| w == "題"));
+        assert!(page.candidates.iter().any(|w| w == "提"));
+        e.key(Key::new(KeyKind::Esc)).unwrap();
+    }
+    e.key(Key::new(KeyKind::Home)).unwrap();
+    let page = e.key(Key::new(KeyKind::Space)).unwrap();
+    assert_eq!(page.active_span_utf16_start, 0);
+    let first = page.candidates.iter().position(|w| w == "地").unwrap();
+    let picked = e.pick(first).unwrap().unwrap();
+    assert_eq!(picked.cursor_utf16, 1);
+    assert_eq!(picked.preedit, "地一題");
+}
+
+#[test]
+fn explicit_choice_can_be_learned_and_cleared() {
+    let mut e = engine(Profile::Chat, true);
+    let dir = std::env::temp_dir().join(format!("zhiyi-bopomo-test-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    e.learning_open(&dir).unwrap();
+    let reading = "ㄉㄞˋ ㄅㄢˋ";
+    let left = "還有哪些";
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "待辦");
+    select_last_pair(&mut e, "代辦");
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代辦");
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "代辦");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.learning_clear().unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "待辦");
+}

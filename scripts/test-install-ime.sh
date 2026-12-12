@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Exercises install-ime.sh's file handling without touching the real system (docs/spec/install-and-update.md):
 # HOME points at a temporary directory and SHANJIE_INSTALL_FILES_ONLY=1, in
 # which the script calls no lsregister, pkill or registration at all. That is checked, not assumed:
@@ -26,15 +27,17 @@ for tool in lsregister pkill pgrep; do
 done
 no_calls() { [ ! -e "$CALLS" ] || fail "$1: the system was called: $(cat "$CALLS")"; }
 
-# stub <dir> <marker> [bundle ID, default the shipping ID]: a minimal bundle whose executable
+# stub <dir> <marker> [bundle ID] [executable]: a minimal bundle whose executable
 # refuses to run; install-ime.sh picks the destination from the ID (docs/spec/install-and-update.md §2.1, §2.6, §6.1).
 stub() {
+  local executable="${4:-shanjie}"
   mkdir -p "$1/Contents/MacOS"
-  printf '#!/bin/sh\nexit 1\n' > "$1/Contents/MacOS/shanjie"
-  chmod +x "$1/Contents/MacOS/shanjie"
+  printf '#!/bin/sh\nexit 1\n' > "$1/Contents/MacOS/$executable"
+  chmod +x "$1/Contents/MacOS/$executable"
   echo "$2" > "$1/Contents/marker"
   plutil -create xml1 "$1/Contents/Info.plist"
   plutil -insert CFBundleIdentifier -string "${3:-$SHIPPING_ID}" "$1/Contents/Info.plist"
+  plutil -insert CFBundleExecutable -string "$executable" "$1/Contents/Info.plist"
 }
 # run <home> <source> [files-only value]. SYS is the stand-in for /Library/Input Methods (docs/spec/install-and-update.md), empty
 # unless a case puts a copy there; install-ime.sh honours it only in files-only mode.
@@ -77,7 +80,8 @@ no_staging "$H" || fail "a failed fresh copy left a staging directory"
 no_calls "failed fresh copy"
 
 # 1. Fresh install: no previous version is kept.
-run "$H" "$T/v1/$APP" >/dev/null
+fresh_output="$(run "$H" "$T/v1/$APP")"
+[[ "$fresh_output" != *"知意注音"* ]] || fail "the shipping install printed Zhiyi instructions"
 [ "$(marker "$IM/$APP")" = v1 ] || fail "fresh install did not place the bundle"
 [ ! -e "$IM/.shanjie-previous" ] || fail "fresh install kept a previous version"
 no_staging "$H" || fail "fresh install left a staging directory"
@@ -187,6 +191,25 @@ run "$H" "$T/dev2/$DEV" >/dev/null
 no_staging "$H" || fail "the development install left a staging directory"
 no_calls "development install next to the shipping copy"
 
+# The original local app used a different bundle ID and the upstream executable name.
+ZHIYI_ID=org.zhiyibopomo.inputmethod.zhiyi
+stub "$IM/知意注音.app" old org.example.inputmethod.legacy
+stub "$T/invalid/知意注音.app" invalid "$ZHIYI_ID"
+if run "$H" "$T/invalid/知意注音.app" >/dev/null 2>&1; then fail "accepted a mismatched executable"; fi
+[ "$(marker "$IM/知意注音.app")" = old ] || fail "invalid upgrade replaced the working app"
+stub "$T/zhiyi1/知意注音.app" v1 "$ZHIYI_ID" ZhiyiBopomo
+stub "$T/zhiyi2/知意注音.app" v2 "$ZHIYI_ID" ZhiyiBopomo
+zhiyi_output="$(run "$H" "$T/zhiyi1/知意注音.app")"
+[[ "$zhiyi_output" == *"第一題"* && "$zhiyi_output" == *"2u4u4wu6"* ]] || fail "missing Zhiyi typing check"
+[ "$(marker "$IM/.zhiyibopomo-previous")" = old ] || fail "prior local app missing"
+zhiyi_output="$(run "$H" "$T/zhiyi2/知意注音.app")"
+[[ "$zhiyi_output" == *"ABC"* && "$zhiyi_output" == *"⌘Q"* ]] || fail "missing Zhiyi app restart guidance"
+[ "$(marker "$IM/知意注音.app")" = v2 ] || fail "知意注音 reinstall failed"
+[ "$(marker "$IM/.zhiyibopomo-previous")" = v1 ] || fail "知意注音 backup missing"
+[ "$(SNAP)" = "$before" ] || fail "知意注音 changed the shipping copy"
+[ "$(marker "$IM/$DEV")" = dev2 ] || fail "知意注音 changed the development copy"
+no_calls "知意注音 install"
+
 # 10. The shipping build still goes to 善解輸入法.app, with a development copy installed: the
 #     development copy and its previous version are untouched.
 dsnap() { (cd "$IM" && find "$DEV" .shanjie-dev-previous -type f -exec shasum -a 256 {} + | sort); }
@@ -203,7 +226,7 @@ H="$T/other"
 mkdir "$H"
 stub "$T/other-src/$APP" other com.nyanako.inputmethod.shanjie.selftest
 if err=$(run "$H" "$T/other-src/$APP" 2>&1 >/dev/null); then fail "a build with another bundle ID was installed"; fi
-grep -q "only $SHIPPING_ID and $SHIPPING_ID.dev are installed" <<<"$err" || fail "the refusal did not come from the ID check: $err"
+grep -q "unrecognized input method bundle ID" <<<"$err" || fail "the refusal did not come from the ID check: $err"
 [ -z "$(ls -A "$H")" ] || fail "the refused install created files"
 no_calls "other bundle ID"
 
@@ -213,7 +236,6 @@ no_calls "other bundle ID"
 chmod 700 "$T/ro"; rm -rf "$T/ro"; mkdir "$T/ro"; chmod 500 "$T/ro"
 stub "$T/adhoc/$APP" adhoc
 rm "$T/adhoc/$APP/Contents/marker"   # codesign refuses a loose file in Contents
-codesign --sign - "$T/adhoc/$APP/Contents/MacOS/shanjie"
 codesign --sign - "$T/adhoc/$APP"
 stub "$T/unsigned/$APP" unsigned
 for src in "$T/adhoc/$APP" "$T/unsigned/$APP"; do
