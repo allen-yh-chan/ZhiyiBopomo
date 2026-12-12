@@ -17,12 +17,12 @@ The same keystrokes spell both bold words. The first means a to-do item. The sec
 - **Correct from the start of a word.** In the style of Yahoo! KeyKey, place the caret before 待 in 還有哪些▏待辦 to choose a different word.
 - **Remember a choice in context.** A confirmed choice can influence future rankings on this Mac while leaving the rest of the sentence open to correction.
 
-Zhiyi is an independently maintained derivative. The two projects have separate product decisions, macOS bundle identifiers and update channels.
+Zhiyi is an independently maintained derivative of BopoMola v1.1.0. Each project sets its own direction. The Mac version of Zhiyi will use its own bundle identifier and stay separate from BopoMola’s update channel.
 
 ## Development status
 
-This branch preserves the history of BopoMola v1.1.0. The examples above describe Zhiyi's design goals. The implementation, setup instructions and evaluation results are being prepared. Until they land, building this branch produces BopoMola.
+This branch preserves the history of BopoMola v1.1.0. The examples above describe Zhiyi's design goals. The implementation, setup instructions and evaluation results are being prepared. Until they land, building this branch produces BopoMola. Please do not install that build as Zhiyi.
 
 ## Credits and licensing
 
-Thanks to Nanako0129 and the BopoMola contributors. The code uses [Apache-2.0](LICENSE). The dictionaries, models and third-party components have [separate licenses and credits](LICENSES/data.md). Zhiyi maintains its own releases independently.
+Thanks to Nanako0129 and the BopoMola contributors. The code uses [Apache-2.0](LICENSE). Dictionaries, models and third-party components such as Sparkle have [separate licenses and credits](LICENSES/). Zhiyi retains the applicable licenses and is maintained separately from official BopoMola releases.
