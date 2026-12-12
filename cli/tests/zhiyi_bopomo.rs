@@ -415,6 +415,54 @@ fn select_from_start_of_word_or_character() {
 }
 
 #[test]
+fn space_at_english_and_digit_boundaries_follows_selection_direction() {
+    use core::engine::MOD_SHIFT;
+    let (_guard, mut e) = engine(Profile::Chat, false);
+    e.set_english(true).unwrap();
+    for forward in [true, false] {
+        e.set_forward_selection(forward);
+        for prefix in ["Windows", "25", "Windows "] {
+            e.set_left_context("");
+            let digits = prefix == "25";
+            for c in prefix.trim().chars() {
+                let flags = if c.is_ascii_uppercase() { MOD_SHIFT } else { 0 };
+                e.key(Key::ch(c.to_ascii_lowercase(), flags)).unwrap();
+            }
+            // Space ends the English run. A digit buffer also emits a space.
+            let mut out = e.key(Key::new(KeyKind::Space)).unwrap();
+            if digits {
+                assert_eq!(out.preedit, "25 ");
+                out = e.key(Key::new(KeyKind::Backspace)).unwrap();
+            } else if prefix.ends_with(' ') {
+                out = e.key(Key::new(KeyKind::Space)).unwrap();
+            }
+            assert_eq!(out.preedit, prefix);
+            let composed = type_reading(&mut e, "ㄏㄣˇ ㄏㄠˇ").preedit;
+            assert_eq!(composed, format!("{prefix}很好"));
+            e.key(Key::new(KeyKind::Left)).unwrap();
+            let at = e.key(Key::new(KeyKind::Left)).unwrap().cursor_utf16;
+            assert_eq!(at as usize, prefix.len());
+            let space = e.key(Key::new(KeyKind::Space)).unwrap();
+            if forward {
+                assert_eq!(space.preedit, composed);
+                assert_eq!(space.active_span_utf16_start, at);
+                assert!(!space.candidates.is_empty());
+                let escaped = e.key(Key::new(KeyKind::Esc)).unwrap();
+                assert_eq!(escaped.cursor_utf16, at);
+                let down = e.key(Key::new(KeyKind::Down)).unwrap();
+                assert_eq!(down.active_span_utf16_start, at);
+                assert_eq!(down.candidates, space.candidates);
+                e.key(Key::new(KeyKind::Esc)).unwrap();
+            } else {
+                assert_eq!(space.preedit, format!("{prefix} 很好"));
+                assert!(space.candidates.is_empty());
+            }
+            e.key(Key::new(KeyKind::Enter)).unwrap();
+        }
+    }
+}
+
+#[test]
 fn explicit_choice_can_be_learned_and_cleared() {
     struct LearningDir(std::path::PathBuf);
     impl Drop for LearningDir {

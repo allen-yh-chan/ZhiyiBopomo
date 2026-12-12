@@ -2,7 +2,7 @@
 import Foundation
 
 /// docs/spec/install-and-update.md §5.8, §6.2 / docs/spec/install-and-update.md: what `shanjie install` prints
-/// and exits with. Pure, so it is unit tested; `Shanjie/main.swift` only runs it and prints.
+/// and exits with. Pure, so it is unit tested; `ZhiyiBopomo/main.swift` only runs it and prints.
 public enum InstallCommand {
     public struct Report: Equatable, Sendable {
         public var exitCode: Int32

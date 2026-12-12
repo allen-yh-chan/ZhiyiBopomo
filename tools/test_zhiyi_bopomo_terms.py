@@ -21,6 +21,14 @@ class ZhiyiBopomoTermsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench.unique_rows(["新|黏|ㄋㄧㄢˊ"], seen)
 
+    def test_corpus_overlap_counts_unique_contiguous_han_ngrams_only(self):
+        lines = ["春|天來了|unused", "|春天|unused", "|春1天|unused"]
+        overlap = bench.corpus_overlap("春天，來了。\n春天\n", lines)
+        self.assertEqual(overlap["2"], {"seen": 2, "total": 3})
+        self.assertEqual(overlap["3"], {"seen": 0, "total": 2})
+        self.assertEqual(overlap["4"], {"seen": 0, "total": 1})
+        self.assertEqual(bench.corpus_overlap("春天來了", ["|你|unused"])["2"], {"seen": 0, "total": 0})
+
     def test_training_sentences_are_separate_from_the_expanded_evaluation(self):
         groups = bench.expanded_rows()
         self.assertEqual(sum(map(len, groups.values())), 1716)

@@ -110,9 +110,24 @@ def expanded_rows():
     return groups
 
 
+def corpus_overlap(corpus, lines):
+    """Describe raw text overlap after replay, never used for training or ranking."""
+    def grams(text, n):
+        return {run[i:i+n] for run in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]+", text)
+                for i in range(len(run) - n + 1)}
+
+    references = "\n".join(left + gold for left, gold, _ in (line.split("|") for line in lines))
+    result = {}
+    for n in (2, 3, 4):
+        expected = grams(references, n)
+        result[str(n)] = {"seen": len(grams(corpus, n) & expected), "total": len(expected)}
+    return result
+
+
 def expanded(exe, args):
     """No learning or shared instances across sets. Keep validation results aggregate-only."""
     failed = False
+    corpus = (ROOT / "data" / "zhiyi-corpus.txt").read_text(encoding="utf-8")
     with TemporaryDirectory() as tmp:
         for label, lines in expanded_rows().items():
             rows = Path(tmp) / (label + ".txt")
@@ -124,6 +139,7 @@ def expanded(exe, args):
                 prior, result["baseline"] = compare(args.baseline.resolve(), *params, forward=True)
             else:
                 prior, result["model_off"] = compare(exe, *params, forward=True)
+            result["corpus_overlap"] = corpus_overlap(corpus, lines)
             result["fixed"] = sum(a and not b for a, b in zip(hits, prior))
             result["regressed"] = sum(b and not a for a, b in zip(hits, prior))
             print(json.dumps(result), flush=True)

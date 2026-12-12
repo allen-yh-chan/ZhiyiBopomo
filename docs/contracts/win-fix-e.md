@@ -1,4 +1,5 @@
 # WIN-FIX-E 契約：Windows 候選窗與 `↓` 候選範圍跟隨游標（對齊微軟注音）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 > 基準分支：`origin/main` `86bbfaa6edd11188c7a2ea070c27d1b05b5665b4`（v1.0.0 發版前微軟注音對齊收斂，已獲維護者核准修改 `core/`，嚴格限 `key_scheme == 1` 路徑）。
 > 目標：讓 Windows 版（`key_scheme == 1`）按 `↓` 開啟的候選窗位置與候選範圍（句首、句中、句尾、選字後游標移動）與 Windows 11 25H2 微軟注音完全一致，且打字時自動出現的被動預測清單（善解自有功能，保留）左緣亦跟隨游標所在字，不再退回詞段開頭。
@@ -79,7 +80,7 @@
    - `Some(start)`：`key_scheme == 1` 開窗鎖定之起始音節索引。
    - `Cands::new(...)` 維持預設 `anchor_start: None`（零誤觸既有呼叫點），僅在 `key_scheme == 1` 開窗路徑明確設為 `Some(start)`。
 2. **輔助函式**：
-   - `ms_down_anchor(&self) -> Option<usize>`：`if self.syls.is_empty() { None } else if self.cursor < self.syls.len() { Some(self.cursor) } else { Some(self.syls.len() - 1) }`。
+   - `forward_anchor(&self) -> usize` 在非空組字區回傳 `self.cursor.min(self.syls.len() - 1)`。空組字在呼叫前處理。
    - `avail_for(&self, anchor_start: Option<usize>) -> usize`：
      - `None`：呼叫原 `self.avail()`（零改動）。
      - `Some(start)`：`(start..self.syls.len()).take_while(|&i| !self.is_punct(i)).count()`。（句尾 `start = N - 1` 時，非標點為 `1`、標點為 `0`；句首／句中為從 `start` 往右連續非標點段長。）
@@ -87,9 +88,9 @@
      - `Some(s)`：`(s, (s + l).min(self.syls.len()))`。
      - `None`：`if self.cursor == 0 { (0, l.min(self.syls.len())) } else { (self.cursor.saturating_sub(l), self.cursor) }`。
 3. **`dispatch_key` 與 `open_candidates_with_anchor(&mut self, rows: Vec<Pred>, anchor_start: Option<usize>)`**：
-   - `KeyKind::Down if ms`：呼叫 `self.open_candidates_with_anchor(Vec::new(), self.ms_down_anchor()); self.shown_first();`（不將往左方向算出的 `self.pred` 預測列混入 `↓` 候選清單最前，避免「他很喜歡」在句尾把「很喜歡」插在「歡」前面，亦避免 `choose` L6961 誤套用往左區間；打字中無開窗時的被動預測列完全不受影響）。
+   - `key_scheme == 1` 按 ↓ 時呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(self.forward_anchor()), None);`，再呼叫 `self.shown_first();`（不將往左方向算出的 `self.pred` 預測列混入 `↓` 候選清單最前，避免「他很喜歡」在句尾把「很喜歡」插在「歡」前面，亦避免 `choose` 誤套用往左區間；打字中無開窗時的被動預測列完全不受影響）。
    - `KeyKind::Space | KeyKind::Down`（`!ms`，即 `key_scheme == 0`）：呼叫 `self.open_candidates_with_anchor(old, None)` — 100% 走原路徑。
-   - `up_swap`（`↑`，規則 `16u`）第 3 次開窗（`run.steps.is_empty()`，此時必有 `a > 0`）：呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(a - 1))` 並設單字上限（或若 `a == self.syls.len()` 則與 `ms_down_anchor()` 全同、僅列最後一字 `a - 1`；若 `0 < a < self.syls.len()` 亦對齊被 `↑` 剛換過的 `a - 1` 並限 `max_len = 1` 單字清單，確保 `↑` 只動游標前那一字且 `k18_*` 與 `engine_pred_async` 測試維持一致）後接 `self.shown_first()`。
+   - `up_swap`（`↑`，規則 `16u`）第 3 次開窗（`run.steps.is_empty()`，此時必有 `a > 0`）：呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(a - 1), Some(1))` 並設單字上限（或若 `a == self.syls.len()` 則與 `forward_anchor()` 位置相同、僅列最後一字 `a - 1`；若 `0 < a < self.syls.len()` 亦對齊被 `↑` 剛換過的 `a - 1` 並限 `max_len = 1` 單字清單，確保 `↑` 只動游標前那一字且 `k18_*` 與 `engine_pred_async` 測試維持一致）後接 `self.shown_first()`。
    - 實作上可在 `open_candidates_with_anchor(rows, anchor_start, max_l_cap: Option<usize>)` 傳入 `max_l_cap`：`↓` 傳 `None`（句尾因 `avail == 1` 自然僅列單字；句首／句中列 `[start..start+l)` 長詞到單字），`up_swap` 第 3 次傳 `Some(1)`（永遠只列 `syls[a - 1..a]` 的單字清單並將目前字置頂，與 §4.1.1 規則 `16u` 與 `docs/windows/ms-zhuyin-ref.md` 實測完全一致）。
    - `avail == 0` 時之 `touching`：`anchor_start.unwrap_or_else(|| if a == 0 { 0 } else { a - 1 })`；若 `touching` 為英文／數字／標點 token 並建出 `Cands`，亦寫入 `c.anchor_start = anchor_start`（註：在 `anchor_start.is_some()` 且 `cursor < syls.len()` 時，`digit_syllable_alt` 不應跨游標往左覆蓋，僅在 `anchor_start.is_none() || self.cursor == self.syls.len()` 時附加 `dalt`）。
 4. **`window_list_for`、`variant_move_for`、`open_with_rows_for`**：
