@@ -110,17 +110,36 @@ def expanded_rows():
     return groups
 
 
+def han_grams(text, n):
+    return {run[i:i+n] for run in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]+", text)
+            for i in range(len(run) - n + 1)}
+
+
+def disjoint_rows(corpus, lines, current, prior):
+    """After replay, score rows with at least one Han pair and no pair in the short texts."""
+    training = han_grams(corpus, 2)
+    selected = []
+    for i, line in enumerate(lines):
+        left, gold, _ = line.split("|")
+        pairs = han_grams(left + gold, 2)
+        if pairs and pairs.isdisjoint(training):
+            selected.append(i)
+    return {
+        "rows": len(selected),
+        "exact": sum(current[i] for i in selected),
+        "prior_exact": sum(prior[i] for i in selected),
+        "fixed": sum(current[i] and not prior[i] for i in selected),
+        "regressed": sum(prior[i] and not current[i] for i in selected),
+    }
+
+
 def corpus_overlap(corpus, lines):
     """Describe raw text overlap after replay, never used for training or ranking."""
-    def grams(text, n):
-        return {run[i:i+n] for run in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]+", text)
-                for i in range(len(run) - n + 1)}
-
     references = "\n".join(left + gold for left, gold, _ in (line.split("|") for line in lines))
     result = {}
     for n in (2, 3, 4):
-        expected = grams(references, n)
-        result[str(n)] = {"seen": len(grams(corpus, n) & expected), "total": len(expected)}
+        expected = han_grams(references, n)
+        result[str(n)] = {"seen": len(han_grams(corpus, n) & expected), "total": len(expected)}
     return result
 
 
@@ -140,6 +159,7 @@ def expanded(exe, args):
             else:
                 prior, result["model_off"] = compare(exe, *params, forward=True)
             result["corpus_overlap"] = corpus_overlap(corpus, lines)
+            result["disjoint_han_pairs"] = disjoint_rows(corpus, lines, hits, prior)
             result["fixed"] = sum(a and not b for a, b in zip(hits, prior))
             result["regressed"] = sum(b and not a for a, b in zip(hits, prior))
             print(json.dumps(result), flush=True)

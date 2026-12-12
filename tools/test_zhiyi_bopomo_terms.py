@@ -29,6 +29,14 @@ class ZhiyiBopomoTermsTests(unittest.TestCase):
         self.assertEqual(overlap["4"], {"seen": 0, "total": 1})
         self.assertEqual(bench.corpus_overlap("春天來了", ["|你|unused"])["2"], {"seen": 0, "total": 0})
 
+    def test_disjoint_rows_require_a_pair_and_exclude_any_shared_pair_including_across_context(self):
+        lines = ["春|天藍|unused", "|春1天|unused", "|春|unused", "|天空|unused", "|下雨|unused", "晴|朗|unused"]
+        current = [True, True, True, True, False, True]
+        prior = [False, False, False, False, True, True]
+        result = bench.disjoint_rows("春天，天\n空", lines, current, prior)
+        self.assertEqual(result, {"rows": 3, "exact": 2, "prior_exact": 2, "fixed": 1, "regressed": 1})
+        self.assertEqual(bench.disjoint_rows("春天", lines[:3], current[:3], prior[:3])["rows"], 0)
+
     def test_training_sentences_are_separate_from_the_expanded_evaluation(self):
         groups = bench.expanded_rows()
         self.assertEqual(sum(map(len, groups.values())), 1716)

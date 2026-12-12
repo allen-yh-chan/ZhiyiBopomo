@@ -66,6 +66,10 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 2. 僅在顯示 `LEGACY_BUNDLE` 時，離開密碼欄，以目前登入的帳號執行 `swift scripts/zhiyi-registration.swift --repair`。它核對安裝路徑、識別碼、模式和簽章，再用 `TISRegisterInputSource` 註冊現有 App。它不會重裝、移除其他輸入法或清除快取。若顯示 `UNKNOWN`，先到系統設定確認知意是否已加入。
 3. 另開程序重跑第一步，確認 `CURRENT`，再用 Control＋空白鍵從 ABC 切回知意，按 `2` 確認「ㄉ」。當次實測無須重啟 Herdr，重新註冊後，系統與 Herdr 均為 `CURRENT`，實體按鍵也恢復正常。
 
+**選單顯示「知」卻打出數字**　曾遇到重新註冊的程序回報 `UNKNOWN`，另一個程序才讀到 `CURRENT`。也曾在切換後看到共用清單從 `CURRENT` 變回 `MIXED`，當時沒有更新 App，已安裝的識別碼和系統儲存的啟用清單都是新版。請在出錯後立刻重跑上述兩項唯讀檢查，保留時間和結果。尚未確認是哪個程序改寫共用清單。
+
+確認系統大寫鎖定已關閉，使用 Control＋空白鍵或選單切換，再在原本出錯的 App 空白欄位按數字列 `2`。知意收到 Caps Lock 旗標時會直通英數。要以實體鍵能組出「ㄉ」作為恢復依據。只看到 `CURRENT`、選單的「知」或模擬按鍵結果，都無法驗證該 App 的實體輸入。
+
 ### 更新與輸入來源
 
 一般更新沿用安裝位置、輸入法識別碼 `org.zhiyibopomo.inputmethod.zhiyi` 和模式 `org.zhiyibopomo.inputmethod.zhiyi.zhuyin`。當 macOS 已列出並啟用本體和模式，且沒有需遷移的舊模式時，[註冊流程](macos/Sources/ShanjieInstall/Registration.swift)會跳過輸入來源的重新註冊與啟用。更新詞庫、模型或程式時應保留這些識別碼。安裝指令不會清除其他 App 的快取。

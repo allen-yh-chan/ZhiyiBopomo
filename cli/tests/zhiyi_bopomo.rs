@@ -453,12 +453,47 @@ fn space_at_english_and_digit_boundaries_follows_selection_direction() {
                 assert_eq!(down.active_span_utf16_start, at);
                 assert_eq!(down.candidates, space.candidates);
                 e.key(Key::new(KeyKind::Esc)).unwrap();
+                if prefix == "Windows" {
+                    let shorter = e.key(Key::new(KeyKind::Backspace)).unwrap();
+                    assert_eq!(shorter.preedit, "Window很好");
+                    assert_eq!(shorter.english_run_utf16_start, 0);
+                    assert_eq!(shorter.english_run_utf16_len, 6);
+                }
             } else {
                 assert_eq!(space.preedit, format!("{prefix} 很好"));
                 assert!(space.candidates.is_empty());
             }
             e.key(Key::new(KeyKind::Enter)).unwrap();
         }
+    }
+}
+
+#[test]
+fn digit_window_at_end_excludes_predictions_only_for_forward_selection() {
+    let (_guard, mut e) = engine(Profile::Chat, false);
+    e.set_english(true).unwrap();
+    e.set_prediction(true).unwrap();
+    for forward in [true, false] {
+        e.set_forward_selection(forward);
+        e.set_left_context("");
+        e.key(Key::ch('1', 0)).unwrap();
+        let digits = e.key(Key::ch('0', 0)).unwrap();
+        assert_eq!(digits.preedit, "10");
+        assert!(!digits.candidates.is_empty());
+        let down = e.key(Key::new(KeyKind::Down)).unwrap();
+        let mut expected = if forward { Vec::new() } else { digits.candidates };
+        expected.extend(["0".to_string(), "０".to_string()]);
+        // The last two entries can be on a second page with predictions on.
+        assert_eq!(down.total as usize, expected.len());
+        let mut shown = down.candidates;
+        for _ in 1..down.total {
+            let page = e.key(Key::new(KeyKind::Right)).unwrap();
+            let offset = shown.len() - page.first as usize;
+            shown.extend(page.candidates.into_iter().skip(offset));
+        }
+        assert_eq!(shown, expected);
+        e.key(Key::new(KeyKind::Esc)).unwrap();
+        e.key(Key::new(KeyKind::Enter)).unwrap();
     }
 }
 

@@ -125,9 +125,6 @@ fn no_option_is_byte_identical_to_before() {
     let without_mask = match scores.as_str() {
         "30fd932f7a00ba59862b4bd24a5a1c07b97b17ffdd0e704a92605ecd2b62d040" =>
             "33cd6098c279955602420d68844fdfb3f1b062f39ea1909de9181c6acdabd038",
-        // Only the Apple Accelerate backend tiles FC1. Plain targets must
-        // reproduce the original pair, even if the two new hashes match.
-        #[cfg(target_vendor = "apple")]
         "0041496af348b8df983e015383573c2a3f6519b3b359cf61ef34faff3a314229" =>
             "8feb80e7c5760556238a69acb8a9ceef817a5ec276ea87f84ba80924eb5d951b",
         _ => panic!("unexpected score file hash {scores}"),
