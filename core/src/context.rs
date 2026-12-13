@@ -269,3 +269,91 @@ mod tests {
         assert_eq!(History::new("", "").evaluate(&m, "陽光", true), 0.0);
     }
 }
+/// Reuse the chat model's existing log10 likelihoods. A single ambiguous
+/// disyllable may move only when ten times as likely as the incumbent and twice as likely as
+/// every other eligible path, with unchanged segmentation and context.
+pub(crate) fn contextual_pick(
+    words: &[Vec<&str>],
+    ll: &[f64],
+    masked: &[bool],
+    base: usize,
+    left: &str,
+) -> usize {
+    if base >= ll.len()
+        || ll.len() > words.len()
+        || ll.len() > masked.len()
+        || masked[base]
+        || !ll.iter().all(|v| v.is_finite())
+    {
+        return base;
+    }
+    let mut best = base;
+    for i in 0..ll.len() {
+        if !masked[i] && ll[i] > ll[best] {
+            best = i;
+        }
+    }
+    if best == base
+        || ll[best] - ll[base] < 1.0
+        || words[best].len() != words[base].len()
+        || (0..ll.len())
+            .any(|i| !masked[i] && i != best && ll[best] - ll[i] < std::f64::consts::LOG10_2)
+    {
+        return base;
+    }
+    let pair = |w: &str| w.chars().count() == 2 && w.chars().all(crate::learn::is_han);
+    let mut changed = false;
+    let mut support = left
+        .chars()
+        .rev()
+        .take_while(|c| crate::learn::is_han(*c))
+        .take(4)
+        .count();
+    for (&a, &b) in words[base].iter().zip(&words[best]) {
+        if a == b {
+            support += a.chars().filter(|c| crate::learn::is_han(*c)).count();
+        } else if changed || !pair(a) || !pair(b) {
+            return base;
+        } else {
+            changed = true;
+        }
+    }
+    if changed && support >= 4 {
+        best
+    } else {
+        base
+    }
+}
+
+#[cfg(test)]
+mod first_choice_tests {
+    use super::contextual_pick;
+    #[test]
+    fn context_and_margin_are_required() {
+        let words = [vec!["甲乙"], vec!["甲丙"], vec!["丁戊"]];
+        let pick = |left, third, masked| {
+            contextual_pick(&words, &[-2., -1., third], &[false, false, masked], 0, left)
+        };
+        assert_eq!(pick("春夏秋冬", -2., false), 1);
+        assert_eq!(pick("", -2., false), 0);
+        assert_eq!(pick("春夏秋冬", -1.1, false), 0);
+        assert_eq!(pick("春夏秋冬", -1.1, true), 1);
+        assert_eq!(pick("春夏秋冬", f64::NAN, false), 0);
+    }
+    #[test]
+    fn respects_masks_segmentation_and_multiple_edits() {
+        let pick = |other, mask| {
+            contextual_pick(
+                &[vec!["甲乙", "春夏", "秋冬"], other],
+                &[-2., -1.],
+                &[false, mask],
+                0,
+                "",
+            )
+        };
+        assert_eq!(pick(vec!["甲丙", "春夏", "秋冬"], false), 1);
+        assert_eq!(pick(vec!["甲丙", "春夏", "秋冬"], true), 0);
+        assert_eq!(pick(vec!["甲丙", "春夏", "秋雨"], false), 0);
+        assert_eq!(pick(vec!["甲", "丙", "春夏", "秋冬"], false), 0);
+    }
+}
