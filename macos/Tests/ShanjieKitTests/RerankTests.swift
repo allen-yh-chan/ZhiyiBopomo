@@ -97,10 +97,18 @@ final class RerankTests: XCTestCase {
         let runner = HeldRerankRunner(), frees = FreeCounter()
         counters.append(frees)
         let apps = ["com.apple.TextEdit", "com.microsoft.VSCode", "com.google.Chrome", "com.microsoft.Word", "com.microsoft.teams2",
-                    "jp.naver.line.mac", "com.openai.chat", "com.openai.codex"]
+                    "jp.naver.line.mac", "com.openai.chat", "com.openai.codex", "dev.herdr.app", "com.sublimetext.4"]
         let cases = [
             ("", "c96u.3s83vu, 294104", "還有哪些待辦"),
             ("", "c96u.3s83vu, 294104ej/ n ", "還有哪些代辦公司"),
+            ("", Layouts.keys("ㄑㄧㄥˇ ㄅㄚˇ ㄉㄞˋ ㄅㄢˋ ㄓㄨˊ ㄒㄧㄤˋ ㄏㄜˊ ㄨㄛˇ ㄑㄩㄝˋ ㄖㄣˋ", eten: false),
+             "請把待辦逐項和我確認"),
+            ("", Layouts.keys("ㄉㄞˋ ㄅㄢˋ ㄓㄨˊ ㄒㄧㄤˋ ㄏㄜˊ ㄨㄛˇ ㄑㄩㄝˋ ㄖㄣˋ", eten: false),
+             "待辦逐項和我確認"),
+            ("", Layouts.keys("ㄉㄞˋ ㄅㄢˋ ㄓㄨˊ ㄒㄧㄤˋ ㄏㄢˋ ㄨㄛˇ ㄑㄩㄝˋ ㄖㄣˋ", eten: false),
+             "待辦逐項和我確認"),
+            ("", Layouts.keys("ㄖㄢˊ ㄏㄡˋ ㄧˊ ㄔㄨˊ ㄉㄞˋ ㄅㄢˋ", eten: false), "然後移除待辦"),
+            ("", Layouts.keys("ㄧˊ ㄔㄨˊ ㄉㄞˋ ㄅㄢˋ ㄖㄣˊ", eten: false), "移除代辦人"),
             ("新增一筆待辦，", "294104cj45l4", "代辦護照"),
             ("新增一筆待辦，", "2941045/4ru04", "代辦證件"),
             ("", "t/6g4u3ru/ 1j4gj3", "程式已經部署"),
