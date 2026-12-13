@@ -385,12 +385,17 @@ fn new_syllables_revise_only_unlocked_text() {
 }
 
 fn select_last_pair(e: &mut Engine, word: &str) {
-    e.key(Key::new(KeyKind::Left)).unwrap();
-    e.key(Key::new(KeyKind::Left)).unwrap();
+    highlight_tail(e, 2, word);
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+}
+
+fn highlight_tail(e: &mut Engine, length: usize, word: &str) {
+    for _ in 0..length {
+        e.key(Key::new(KeyKind::Left)).unwrap();
+    }
     let mut page = e.key(Key::new(KeyKind::Space)).unwrap();
     for _ in 0..page.total {
         if page.candidates[page.selected.unwrap()] == word {
-            e.key(Key::new(KeyKind::Enter)).unwrap();
             return;
         }
         page = e.key(Key::new(KeyKind::Right)).unwrap();
@@ -562,15 +567,15 @@ fn digit_window_at_end_excludes_predictions_only_for_forward_selection() {
     }
 }
 
+struct LearningDir(std::path::PathBuf);
+impl Drop for LearningDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn explicit_choice_can_be_learned_and_cleared() {
-    struct LearningDir(std::path::PathBuf);
-    impl Drop for LearningDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     let path = std::env::temp_dir().join(format!("zhiyi-bopomo-test-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();
     let dir = LearningDir(path);
@@ -589,4 +594,166 @@ fn explicit_choice_can_be_learned_and_cleared() {
     assert!(std::fs::read_dir(&dir.0).unwrap().next().is_none());
     e.set_left_context(left);
     assert_eq!(type_reading(&mut e, reading).preedit, "待辦");
+}
+
+#[test]
+fn correcting_one_character_reaches_the_same_pair_in_context() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    let left = "老師舉出生活中的";
+    let reading = "ㄕˊ ㄌㄧˋ";
+    e.set_left_context("他用勝利證明自己的");
+    assert_eq!(type_reading(&mut e, reading).preedit, "實力");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "實力");
+    highlight_tail(&mut e, 1, "例");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    assert!(e.learner().records().is_empty());
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "實例");
+    let records = e.learner().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].context, "中的");
+    assert_eq!(records[0].word, "實例");
+    assert_eq!(records[0].reading, ["ㄕˊ", "ㄌㄧˋ"]);
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "實例");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.set_left_context("他用勝利證明自己的");
+    assert_eq!(type_reading(&mut e, reading).preedit, "實力");
+}
+
+#[test]
+fn pair_key_comes_from_the_composition_before_the_word() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    let reading = "ㄈㄚ ㄕㄥ ㄏㄨㄚˋ ㄒㄩㄝˊ ㄈㄢˇ ㄧㄥˋ";
+    assert_eq!(type_reading(&mut e, reading).preedit, "發生化學反應");
+    assert_eq!(e.path_starts(), [0, 2], "the corrected pair ends a longer term");
+    e.key(Key::new(KeyKind::Left)).unwrap();
+    let page = e.key(Key::new(KeyKind::Space)).unwrap();
+    let index = page.candidates.iter().position(|w| w == "映").unwrap();
+    e.pick(index).unwrap();
+    assert!(e.learner().records().is_empty());
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "發生化學反映");
+    let records = e.learner().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].context, "化學");
+    assert_eq!(records[0].word, "反映");
+    assert_eq!(records[0].reading, ["ㄈㄢˇ", "ㄧㄥˋ"]);
+}
+
+#[test]
+fn forget_pending_pair_before_enter_does_not_reteach_it() {
+    let path = std::env::temp_dir().join(format!("zhiyi-forget-pair-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let dir = LearningDir(path);
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.learning_open(&dir.0).unwrap();
+    let reading = "ㄕˊ ㄌㄧˋ";
+    for existing in [false, true] {
+        if existing {
+            e.set_left_context("他用勝利證明自己的");
+            assert_eq!(type_reading(&mut e, reading).preedit, "實力");
+            select_last_pair(&mut e, "實例");
+            e.key(Key::new(KeyKind::Enter)).unwrap();
+            assert!(e.learner().records().iter().any(|r| r.word == "實例"));
+        }
+        e.set_left_context("老師舉出生活中的");
+        assert_eq!(type_reading(&mut e, reading).preedit, "實力");
+        highlight_tail(&mut e, 1, "例");
+        e.key(Key::new(KeyKind::Enter)).unwrap();
+        highlight_tail(&mut e, 2, "實例");
+        e.key(Key { kind: KeyKind::Backspace, ch: '\0', modifiers: core::engine::MOD_COMMAND }).unwrap();
+        e.key(Key::new(KeyKind::Esc)).unwrap();
+        assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "實例");
+        assert!(e.learner().records().is_empty());
+        e.learning_open(&dir.0).unwrap();
+        assert!(e.learner().records().is_empty());
+    }
+}
+
+#[test]
+fn first_character_pair_repick_is_specific_to_the_whole_word() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    let reading = "ㄉㄞˋ ㄅㄢˋ";
+    let left = "還有哪些";
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "待辦");
+    highlight_tail(&mut e, 2, "代");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    assert!(e.learner().records().is_empty());
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代辦");
+    e.set_left_context(left);
+    assert_eq!(type_reading(&mut e, reading).preedit, "代辦");
+    let records = e.learner().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].context, "哪些");
+    assert_eq!(records[0].word, "代辦");
+    assert_eq!(records[0].reading, ["ㄉㄞˋ", "ㄅㄢˋ"]);
+}
+
+#[test]
+fn forget_first_character_pair_does_not_teach_the_single_character() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_left_context("還有哪些");
+    assert_eq!(type_reading(&mut e, "ㄉㄞˋ ㄅㄢˋ").preedit, "待辦");
+    highlight_tail(&mut e, 2, "代");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.key(Key::new(KeyKind::End)).unwrap();
+    highlight_tail(&mut e, 2, "代辦");
+    e.set_context_model(false);
+    e.set_forward_selection(false);
+    e.key(Key { kind: KeyKind::Backspace, ch: '\0', modifiers: core::engine::MOD_COMMAND }).unwrap();
+    e.set_forward_selection(true);
+    e.set_context_model(true);
+    e.key(Key::new(KeyKind::Esc)).unwrap();
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代辦");
+    assert!(e.learner().records().is_empty());
+}
+
+#[test]
+fn selecting_the_unchanged_neighbor_does_not_broaden_the_preference() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_left_context("還有哪些");
+    assert_eq!(type_reading(&mut e, "ㄉㄞˋ ㄅㄢˋ").preedit, "待辦");
+    highlight_tail(&mut e, 2, "代");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.key(Key::new(KeyKind::End)).unwrap();
+    highlight_tail(&mut e, 1, "辦");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代辦");
+    let records = e.learner().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].word, "代辦");
+}
+
+#[test]
+fn repicking_the_original_character_keeps_the_original_pair_boundary() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_left_context("還有哪些");
+    assert_eq!(type_reading(&mut e, "ㄉㄞˋ ㄅㄢˋ").preedit, "待辦");
+    for word in ["待", "代", "待", "代"] {
+        e.key(Key::new(KeyKind::End)).unwrap();
+        highlight_tail(&mut e, 2, word);
+        e.key(Key::new(KeyKind::Enter)).unwrap();
+        assert!(e.learner().records().is_empty());
+    }
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代辦");
+    let records = e.learner().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].word, "代辦");
+}
+
+#[test]
+fn a_learned_pair_keeps_the_independent_prefix_correction() {
+    let (_slot, mut e) = engine(Profile::Chat, true);
+    e.set_english(true).unwrap();
+    e.set_english_overwrite(false).unwrap();
+    let reading = "ㄇㄟˊ ㄩˇ ㄐㄧㄢ ㄖㄥˊ ㄉㄞˋ ㄐㄧˇ ㄈㄣ ㄓˋ ㄑㄧˋ";
+    assert_eq!(type_reading(&mut e, reading).preedit, "眉宇間仍帶幾分志氣");
+    highlight_tail(&mut e, 2, "稚");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    let expected = "眉宇間仍帶幾分稚氣";
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, expected);
+    assert_eq!(e.learner().records()[0].word, "稚氣");
+    assert_eq!(type_reading(&mut e, reading).preedit, expected);
 }

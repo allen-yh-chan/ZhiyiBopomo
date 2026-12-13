@@ -64,6 +64,65 @@ final class RerankTests: XCTestCase {
 
     private func marks(_ c: Controller) -> Int { c.client.calls.filter { if case .mark = $0 { true } else { false } }.count }
 
+    private func pickCharacter(_ word: String, fromEnd distance: Int, in c: Controller) throws {
+        for _ in 0..<distance { c.press(Self.leftArrow) }
+        c.press(Keys.space)
+        for _ in 0..<c.panel.total {
+            if c.panel.items.contains(word) { break }
+            c.press(0x7C) // Right
+        }
+        let index = try XCTUnwrap(c.panel.items.firstIndex(of: word))
+        c.type(String(index + 1))
+    }
+
+    func testFirstCharacterCorrectionLearnsThePair() throws {
+        let runner = HeldRerankRunner(), frees = FreeCounter()
+        counters.append(frees)
+        let shell = makeShell(runner: runner, frees: frees, forwardSelection: true, contextModel: true)
+        shell.applyEnglishOverwrite(false)
+        for correct in [true, false] {
+            let c = Controller(shell, bundle: Self.chatApp)
+            c.client.before = "還有哪些"
+            c.session.activate()
+            XCTAssertTrue(c.type("294104").allSatisfy { $0 })
+            runner.drain()
+            XCTAssertEqual(c.client.marked, correct ? "待辦" : "代辦")
+            if correct {
+                try pickCharacter("代", fromEnd: 2, in: c)
+                runner.drain()
+                XCTAssertEqual(c.client.marked, "代辦")
+            }
+            XCTAssertTrue(c.press(Keys.enter))
+            XCTAssertEqual(c.client.text, "代辦")
+            c.session.deactivate()
+        }
+    }
+
+    func testSecondCharacterLearningWithDifferentFullContexts() throws {
+        let runner = HeldRerankRunner(), frees = FreeCounter()
+        counters.append(frees)
+        let shell = makeShell(runner: runner, frees: frees, forwardSelection: true, contextModel: true)
+        shell.applyEnglishOverwrite(false)
+        let left = "老師舉出生活中的", other = "他用勝利證明自己的"
+        for (before, expected, correct) in [(other, "實力", false), (left, "實力", true),
+                                            (left, "實例", false), (other, "實力", false)] {
+            let c = Controller(shell, bundle: Self.chatApp)
+            c.client.before = before
+            c.session.activate()
+            XCTAssertTrue(c.type(Layouts.keys("ㄕˊ ㄌㄧˋ", eten: false)).allSatisfy { $0 })
+            runner.drain()
+            XCTAssertEqual(c.client.marked, expected)
+            if correct {
+                try pickCharacter("例", fromEnd: 1, in: c)
+                runner.drain()
+                XCTAssertEqual(c.client.marked, "實例")
+            }
+            XCTAssertTrue(c.press(Keys.enter))
+            XCTAssertEqual(c.client.text, correct ? "實例" : expected)
+            c.session.deactivate()
+        }
+    }
+
     /// The selftest types the same keys; the two are derived independently.
     func testSentenceIsTheSelftests() {
         XCTAssertEqual(RerankRow.standardKeys, Selftest.rerankRowStandard)
