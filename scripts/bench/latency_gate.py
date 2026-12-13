@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The two latency measurements of .github/workflows/latency-gate.yml, each on one macOS runner with its arms alternating.
+"""Compare latency locally on macOS by alternating the two configurations.
 Either one alone or both: (A) runs when the --a group of arguments is given, (B) when --base and --head are.
 
 (A) one tree, one set of binaries, two small models (old = the tree's data/lm/tinylm.sjtl, new = the candidate),
     old, new, old, new:
     memory    peak RSS of shanjie-eval on dev302 (chat, the shipping flags, one thread; `/usr/bin/time -l`), and the
               CLI's own `tinylm: rerank` line of that run (per-row rerank on short contexts: a proxy). Reported.
-    long ctx  the same flags over a row file whose every context is at least 64 Han characters (scripts/ci/longctx_rows.py),
+    long ctx  the same flags over a row file whose every context is at least 64 Han characters (scripts/bench/longctx_rows.py),
               the rerank p95 read from stderr's `tinylm: rerank n=.. p50=.. p95=..` line. Gate: new p95 < 300 ms.
     128 syl   core/tests/engine_predict.rs `timing_composition_cap_128_syllables`, the test executable run directly.
               It reads data/lm/tinylm.sjtl of the tree, so the model under test is copied onto that path (hash checked)
@@ -316,7 +316,7 @@ class Gate:
             raise Broken("the long-context row file has a context of %d Han characters (fewer than 64)" % self.lc[1])
         self.header += [
             "models: old %s (boundary K %s), new %s (boundary K %s)" % (old_sha, self.sepk["old"], new_sha, self.sepk["new"]),
-            "long-context rows: %d rows, shortest context %d Han characters, SHA-256 %s (scripts/ci/longctx_rows.py)" % self.lc,
+            "long-context rows: %d rows, shortest context %d Han characters, SHA-256 %s (scripts/bench/longctx_rows.py)" % self.lc,
             "the 128-syllable test goes through the engine without --tinylm-paired: with the new model the colloquial term does not act there",
         ]
         R = range(1, a.rounds + 1)

@@ -1,7 +1,6 @@
 #!/bin/bash
 # Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
-# Downloads the model files into data/lm and checks them against data/*.sha256: the one copy of this step for every
-# ci.yml job (docs/spec/release-and-ci.md). release.yml keeps its own.
+# Download the models into data/lm and verify their checksums.
 #
 # The bigram model is not in git (docs/spec/models.md); it is the sj-lm-7-9.7m release asset, its word-class table (S2k) is the
 # sj-wc-6-512c asset and its Kneser-Ney side file (kn-core) is the sj-kn-2-397k asset. The small model of 語意校正 (S7c-2b) is the
@@ -9,7 +8,7 @@
 # and chat profiles (trigram-core) are the sj-cx-2-7.7m and sj-cx-2-950k assets (both bound to sj-lm-7-9.7m's hash). The colloquial table (常談 SJ-CL-2-69K,
 # docs/spec/semantic-rerank.md §4) and its attribution list are the sj-cl-2-69k assets.
 # Checking them first fails a job in seconds with a clear message instead of after the build. The hash files are also
-# read by build-app.sh and release.yml; cli/tests/golden.rs repeats the first two, so a model switch updates both
+# read by build-app.sh; cli/tests/golden.rs repeats the first two, so a model switch updates both
 # (docs/spec/models.md §11).
 #
 # The pinned model releases belong to upstream, including on forks.
