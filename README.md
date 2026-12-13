@@ -1,180 +1,84 @@
-<p align="center"><b>繁體中文</b> · <a href="README.en.md">English</a></p>
+# 知意注音 · Zhiyi Bopomo
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
-    <img src="docs/images/banner-light.png" alt="善解輸入法（BopoMola）— 打完一整句，不用回頭改同音字" width="840">
-  </picture>
-</p>
+**知意，懂你想打的字。** · [English](README.en.md)
 
-<h1 align="center">善解輸入法（BopoMola）</h1>
+知意是為 Apple Silicon Mac 開發的繁體中文注音輸入法。它在本機依上下文重排同音詞，讓你先把一句話打完，需要改字時，從字首選。
 
-<p align="center">
-  <strong>以「選字正確」為第一優先的開源注音輸入法：每按一鍵在本機整句解碼，停頓時以小模型重排前 8 名。</strong>
-</p>
+## 為什麼做知意注音？
 
-<p align="center">
-  <a href="https://github.com/Nanako0129/BopoMola/releases/latest"><img src="https://img.shields.io/github/v/release/Nanako0129/BopoMola?style=flat-square&color=B83B28" alt="GitHub Release"></a>
-  <img src="https://img.shields.io/badge/macOS-26%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS 26+ Apple Silicon">
-  <img src="https://img.shields.io/badge/Windows-10%2022H2%20%2F%2011%20x64%20%26%20ARM64-0078D4?style=flat-square" alt="Windows 10/11 x64 & ARM64">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue?style=flat-square" alt="License Apache-2.0"></a>
-  <a href="https://bopomola.dev/try"><img src="https://img.shields.io/badge/線上試打-bopomola.dev%2Ftry-2E6F95?style=flat-square" alt="線上試打 bopomola.dev/try"></a>
-</p>
+知意從[善解輸入法 BopoMola v1.1.0](https://github.com/Nanako0129/BopoMola/tree/v1.1.0) 延伸而來。感謝 Nanako0129 和善解的每一位貢獻者。多虧他們開放了注音解碼、詞庫和本機語言模型「會意」，我們才能從日常打字遇到的小困擾出發，繼續改善選字體驗。
 
-<p align="center">
-  <a href="#實機打字對照">實機打字對照</a> ·
-  <a href="#本機選字流程">本機選字流程</a> ·
-  <a href="#功能一覽">功能一覽</a> ·
-  <a href="#安裝">安裝</a> ·
-  <a href="#採用善解的開源專案">開源採用</a> ·
-  <a href="#給唯音輸入法使用者">唯音辭典</a> ·
-  <a href="#文件與授權">文件與授權</a> ·
-  <a href="#star-趨勢">Star 趨勢</a> ·
-  <a href="#贊助">贊助</a>
-</p>
+> 新增一筆**待辦**，**代辦**護照。
 
-**善解輸入法（BopoMola）**（原名 `shanjie`）支援 macOS 26（Tahoe）以上（Apple 晶片）與 Windows 10 22H2／Windows 11（x64、ARM64），所有解碼、預測與選字記憶都在本機完成，除了檢查更新之外不連網。在 AWS EC2 mac2（Apple M1）實測 v1.1.0，每鍵 p95 處理時間為聊天 `3.28 ms`／書面 `3.33 ms`，引擎記憶體 RSS 為聊天 `382 MB`／書面 `378 MB`，開發集 `dev302` 整句正確率為聊天 `95.7%`／書面 `96.4%`；詳細方法與完整數據見 https://bopomola.dev/how 與 https://bopomola.dev/benchmark 。
+同一句裡，兩次「ㄉㄞˋ ㄅㄢˋ」的意思不同。前面是清單上的「待辦」，後面是請人「代辦」護照。我們希望打到「護照」時，輸入法能看懂後半句，也保留前面選對的字。
 
----
+知意想讓三件事更順手。
 
-## 實機打字對照
+- **打到後面，前面還能改。** 「還有哪些待辦」接著打「公司」，整句就有機會變成「還有哪些代辦公司」。已經送出的文字保持原樣。
+- **選字從字首開始。** 沿用熟悉的 Yahoo! 奇摩注音操作習慣，把游標放在「還有哪些▏待辦」的「待」前面就能選，不用先把游標往右移。
+- **記住我選的詞。** 手選後送出的用詞可以在本機學習。下次遇到相近的讀音和語境，用這筆偏好幫忙排序，句子裡其他字仍能調整。
 
-<table>
-  <tr>
-    <td align="center" width="50%"><img src="docs/images/demo-github.gif" alt="macOS 實機錄影對照：蘋果內建注音與善解輸入法輸入「我 push 到 GitHub 了」" width="400"><br><sub><b>中英混打與大小寫</b> — 「我 push 到 GitHub 了」</sub></td>
-    <td align="center" width="50%"><img src="docs/images/demo-pr.gif" alt="macOS 實機錄影對照：蘋果內建注音與善解輸入法輸入「幫我 review 這個 PR」" width="400"><br><sub><b>工作對話英文穿插</b> — 「幫我 review 這個 PR」</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="50%"><img src="docs/images/demo-bug.gif" alt="macOS 實機錄影對照：蘋果內建注音與善解輸入法輸入「這個 bug 明天再修」" width="400"><br><sub><b>同音辨義與英文銜接</b> — 「這個 bug 明天再修」</sub></td>
-    <td align="center" width="50%"><img src="docs/images/demo-anime.gif" alt="macOS 實機錄影對照：蘋果內建注音與善解輸入法輸入「三角初華好溫柔」" width="400"><br><sub><b>動漫與遊戲詞包</b> — 「三角初華好溫柔」</sub></td>
-  </tr>
-</table>
+知意是獨立維護的衍生專案。知意的 Mac 版使用自己的安裝識別碼，這份建置未啟用善解的自動更新。
 
-以上四段為無剪輯的 macOS 虛擬機實機錄影（錄製版本：善解 v0.9.1），將完全相同的按鍵序列同時送進蘋果內建注音與善解輸入法進行對照。
+目前提供本機測試版，需從原始碼建置。
 
-### Windows 11 實機輸入畫面
+## 試試「待辦」和「代辦」
 
-<p align="center">
-  <img src="docs/images/demo-win11.gif" alt="Windows 11 記事本中以善解輸入法進行原生 TSF 組字與候選選字的實機畫面" width="720">
-</p>
+| 動作 | 預期組字 |
+| --- | --- |
+| 輸入「還有哪些待辦」的注音 | 還有哪些待辦 |
+| 先不按 Enter，接著輸入「公司」 | 還有哪些代辦公司 |
+| 在空白欄位打 `294104cj45l4` | 代辦護照 |
+| 在空白欄位打 `2u4u4wu6` | 第一題 |
+| 打 `vu. 2l4`（句點後按空白鍵），按住 Shift 打 `pass`，放開後打 `jo653` | 修到PASS為止 |
 
-Windows 版與 Mac 版共用同一套核心引擎、語言模型與詞包，在記事本等原生程式中使用 Windows TSF 組字列與直排／橫排候選窗。
+想指定用詞，把游標移到「還有哪些▏待辦」的「待」前面，按空白鍵或 ↓，再用數字鍵或滑鼠選「代辦」。按 Esc 收起候選，按 Enter 送出。知意會保留手選結果，已送出的文字也不會被改寫。
 
----
+## 在 Mac 上開始使用
 
-## 本機選字流程
+需要 Apple Silicon、macOS 26 以上。已有 `build` 目錄和安裝包時，直接從下一段試打。從原始碼建置需要 Xcode、Rust、Python 3 和已登入的 GitHub CLI。詳見[建置環境](CONTRIBUTING.md#建置與測試)。
 
-```mermaid
-flowchart LR
-    KEY["按鍵輸入
-組字與讀音"] --> DEC["N-gram 與詞庫
-即時整句解碼"]
-    DEC -->|"停頓或送出前"| SR["會意小模型
-看游標前文重排前 8 名"]
-    SR --> MEM[("改選記憶
-僅存本機沙盒")]
+```sh
+# 首次建置時下載並驗證模型。已有完整模型可略過這行。
+bash scripts/fetch-models.sh
+make zhiyi-bopomo-check
 ```
 
-每一次按鍵都會依詞庫、詞頻搭配與讀音機率在本機重算整句候選；打完略作停頓或送出前，約 3,057 萬參數的小型字元模型「會意」（`SJ-SR-10-31M`）在背景讀取游標前最多 62 個字元，從既有的前 8 名候選中重排更通順的一句。你在候選窗改選的字只依前文記在本機沙盒資料夾，密碼欄與安全輸入時自動停讀前文與停學。
+1. **免安裝試打**　開啟 `build/知意注音試打.app`，點選例句或直接打字。試打視窗不會更改系統輸入來源。
+2. **安裝**　雙擊 `build/安裝知意注音.command`。首次安裝使用 `知意注音.app`，更新沿用現有檔名，包含 `Zhiyi Bopomo.app`。若尚未啟用，到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文 → 知意注音」。英文介面顯示 **Zhiyi Bopomo**。
+3. **確認能組字**　開啟「文字編輯」空白文件，關閉大寫鎖定，按 Control＋空白鍵切到知意。用實體鍵盤按上排的 `2`，確認出現「ㄉ」，再按 `u4u4wu6`，確認出現「第一題」。
 
----
+[中英切換與圖示](ZhiyiBopomo.md#中英切換與圖示) · [更多試打例句](ZhiyiBopomo.md#實機試打) · [更新與輸入來源](ZhiyiBopomo.md#更新與輸入來源) · [選字記憶與版本復原](ZhiyiBopomo.md#選字記憶與版本復原)
 
-## 功能一覽
+## 切到知意又跳回 ABC
 
-| 項目 | 說明 |
-|---|---|
-| 整句解碼與語意重排 | 內附 7 個本機模型：每鍵依詞庫與 6 張統計模型表即時解碼，停頓時由「會意」看前文重排前 8 名；提供聊天／書面設定並可依 App 自動切換 |
-| 中英數混打與自動補空格 | 組字區內直接混打英文與數字並一起送出；macOS 與 Windows（v1.1.0 起，預設關）皆支援單按 Shift（可選左／右／雙側）切換中英，並可開啟中英文自動補空格 |
-| 台灣詞庫與六大主題詞包 | 內建台灣常用詞庫與 8,516 個常見專有名詞（車站、醫院、公司、商場、地名等），並附動漫與遊戲、資訊與 AI、經典台詞、美妝與保養、迷因與實況用語、醫學與藥品詞包 |
-| 容錯與省略韻母 | 支援三聲變調、口語讀音與輕聲容錯；可開啟四組模糊音、標準排列鄰鍵打錯、單一注音打錯，以及僅打聲母或無聲調的預測列「可省略韻母」 |
-| 標點排列與半形符號 | 支援標準與倚天鍵盤，提供「macOS 注音」與「小麥注音」標點排列，並可自訂常用符號直接輸出半形並留在組字區 |
-| 本機隱私與雙平台架構 | 解碼、預測與選字記憶皆在本機完成，密碼欄不學不讀；macOS 與 Windows 共用同一核心引擎 |
+若選單列沒有 A 或知，先看[鍵盤設定與安裝路徑排查](ZhiyiBopomo.md#選單列沒有-a-或知)。
 
----
+若每個 App 都切不過去，先關閉大寫鎖定並離開密碼欄。選單是「知」卻輸出數字時，請先[檢查安全輸入及組字狀態](ZhiyiBopomo.md#選單是知但仍輸出數字)。曾安裝舊版知意的 Mac，可執行 `swift scripts/zhiyi-registration.swift` 檢查系統登錄。只有顯示 `LEGACY_BUNDLE` 時才執行 `swift scripts/zhiyi-registration.swift --repair`，再切回知意，按數字列的 `2` 確認出現「ㄉ」。詳見[新舊識別碼混用](ZhiyiBopomo.md#新舊識別碼混用)。
 
-## 安裝
+若「文字編輯」能打中文，但其他 App 不行，先點進受影響 App 的文字欄位，讓它保持執行。從專案根目錄執行唯讀檢查，可將參數換成其他程序名稱。
 
-### macOS
-
-Mac 版需要 macOS 26（Tahoe）以上、Apple 晶片，下面三種方式擇一，不要混用；完整步驟、更新、換安裝方式與解除安裝見 https://bopomola.dev/install 。
-
-**安裝程式**（推薦）：從 [Releases 的 Latest](https://github.com/Nanako0129/BopoMola/releases/latest) 下載 `bopomola-<版本>-macos-installer.zip`（v1.0.0 為 `bopomola-installer-<版本>.zip`，v0.9.1 及以前為 `shanjie-installer-<版本>.zip`），解壓後點兩下「安裝善解輸入法」。歡迎頁可選「這台 Mac」（每個帳號都能用，有程式開著安全輸入時照常能用，安裝與更新各要一次管理員密碼）或「只有我的帳號」（不需要密碼）。
-
-**Homebrew**（只裝在你的帳號）：
-
-```bash
-brew install --cask nanako0129/tap/bopomola
-"$HOME/Library/Input Methods/善解輸入法.app/Contents/MacOS/shanjie" install
+```sh
+python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 ```
 
-第二行在系統還不認得善解時註冊並啟用輸入方式；結束碼是 3 時，到「系統設定 → 鍵盤 → 輸入方式」按「+」，選「繁體中文」裡的「善解輸入法」，按「加入」。
+若系統共用清單是 `STALE_PATH`，先核對[知意安裝位置](ZhiyiBopomo.md#更新與輸入來源)和輸入方式。儲存工作、登出再登入後重查。勿移動共用清單，也先保留各 App 的鍵盤檔。
 
-**手動安裝**（只裝在你的帳號）：從 Releases 下載 `bopomola-<版本>-macos.zip`（v1.0.0 為 `bopomola-<版本>.zip`，v0.9.1 及以前為 `shanjie-<版本>.zip`），用 Finder 解壓，在這個 repo 的根目錄執行 `scripts/install-ime.sh <解壓出來的 善解輸入法.app 路徑>`。
+若共用清單是 `CURRENT`，個別 App 是 `LEGACY_ONLY` 或 `STALE_PATH`（仍指向舊位置），先儲存工作，按 ⌘Q 完全結束該 App 再重開。若看到 `UNKNOWN`，工具無法確認當下載入的清單。請先回到該 App 的搜尋欄實際試打，勿據此清除快取。
 
-裝好後在選單列的輸入法選單選「善解輸入法」；選單裡的「善解設定…」打開設定視窗。v0.4.7 起可以在設定的「關於」頁直接檢查並更新。
+若仍未恢復，依[鍵盤清單檢查與實機修復紀錄](ZhiyiBopomo.md#只有部分-app-能打注音)處理。一般更新沿用知意的識別碼，無須例行清除快取。
 
-### Windows
+## 選字、隱私與平台
 
-支援 Windows 10 22H2 與 Windows 11（64 位元，x64 與 ARM64）。
+- **選字**　使用本機詞庫、語言模型與選字記憶。供應前文的欄位可協助判斷語境，密碼欄位或限制讀取的 App 無法提供相同效果。詳見[選字評測與誤選案例](eval/zhiyi-bopomo/README.md)。
+- **隱私**　輸入內容不會送到遠端模型。回報問題時請使用去識別化的例句，不要附上個人學習檔。
+- **Windows**　共用 Rust 核心，知意的 Windows 輸入法尚未發行。詳見[Windows 驗證與發布前準備](ZhiyiBopomo.md#windows-與後續發布)。
 
-> **注意：** 本版安裝檔未簽章，執行時 SmartScreen 攔下請按「其他資訊」→「仍要執行」，UAC 視窗發行者會顯示「未知」，確認是你剛開的安裝檔後按「是」；關掉 UAC 的電腦不能用。
+## 來源與授權
 
-**x64**：從 [Releases 的 Latest](https://github.com/Nanako0129/BopoMola/releases/latest) 下載 `bopomola-<版本>-x64-setup.exe`（大量部署用同頁的 `bopomola-<版本>-x64.msi`，以系統管理員執行 `msiexec /i … /qn`）。
+感謝 Nanako0129 與 [BopoMola v1.1.0](https://github.com/Nanako0129/BopoMola/tree/v1.1.0) 的貢獻者。原專案提供的安裝包適用於善解，試用知意請依照上方步驟建置。
 
-**ARM64**：從同一頁下載 `bopomola-<版本>-arm64-setup.exe`（大量部署用同頁的 `bopomola-<版本>-arm64.msi`，以系統管理員執行 `msiexec /i … /qn`）。ARM64 的電腦請用 `arm64` 的檔；x64 的安裝程式在 ARM64 上會提示改用 `arm64` 的並結束。
+程式採 Apache-2.0。詞庫和模型各有授權，包括「會意」在內的多個模型採 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant)。重新散布時請保留適用的授權、署名與修改說明，並依各項資料的條款分享改作。模型權重由建置腳本從善解的發行頁下載。
 
-下載後可核對同頁的 `.sha256`；裝好後按 `Win`＋空白鍵選「善解輸入法」，工作列會顯示「解／英」圖示可切換中英或按右鍵開啟設定。完整步驟見 https://bopomola.dev/install#windows 。
-
-**官方版本只從這裡發佈**：這個 repo 的 Releases、Homebrew 的 `nanako0129/tap/bopomola` 與 https://bopomola.dev 。
-
----
-
-## 採用善解的開源專案
-
-善解希望讓開源注音輸入法的選字更正確，詞庫與模型歡迎其他專案採用。下面這些開源專案用了或可以載入善解的詞庫與模型，各自由原作者維護：
-
-| 專案 | 說明 |
-|---|---|
-| [輕羽注音](https://github.com/tavricccc/featherkey) | Windows 注音輸入法，輸入核心、詞庫與模型來自善解；使用上的問題請回報到該專案 |
-| [唯音輸入法（vChewing）](https://github.com/vChewing/vChewing-macOS) | 可以載入從善解詞庫與模型轉出的辭典，見下一節 |
-
----
-
-## 給唯音輸入法使用者
-
-唯音輸入法（vChewing）可以用一份從善解的詞庫與模型轉出來的辭典：[`vchewing-dict-2`](https://github.com/Nanako0129/BopoMola/releases/tag/vchewing-dict-2)，依唯音 5.1.0 的第三方建置規範建出（繁體欄照善解詞庫本身的用字，沒有依唯音的 `ChtOrthographySpec.md` 再整理，見 Release 說明），繁體、簡體模式都能用，需要唯音 5.1.2 以上、建議 5.1.3（5.1.1 只建議 Apple Silicon 的 Mac，見 Release 說明；第一版 `vchewing-dict-1` 只有繁體欄，已撤下）。兩個專案合作的經過與唯音那邊的載入方式見 [issue #143](https://github.com/Nanako0129/BopoMola/issues/143)。
-
----
-
-## 文件與授權
-
-| 項目 | 說明與位置 |
-|---|---|
-| 官方網站與線上試打 | https://bopomola.dev （介紹、安裝、使用說明、常見問題）與 https://bopomola.dev/try |
-| 選字原理與實測數字 | https://bopomola.dev/how 與 https://bopomola.dev/benchmark |
-| 版本變化與發佈說明 | https://bopomola.dev/updates （每版變化、已合併改動與已知問題）與 [`docs/releases/`](docs/releases/) |
-| 行為規格與開發參與 | [`docs/spec/`](docs/spec/) 與 [`CONTRIBUTING.md`](CONTRIBUTING.md)（參與開發、回報選錯的字） |
-| 程式與資料授權 | 程式碼為 Apache-2.0（[`LICENSE`](LICENSE)）；App 內含的 Sparkle 為 MIT（[`LICENSES/Sparkle-MIT.txt`](LICENSES/Sparkle-MIT.txt)，含它附帶的第三方授權）；資料見 [`LICENSES/data.md`](LICENSES/data.md) 與 https://bopomola.dev/licenses |
-
----
-
-## Star 趨勢
-
-<a href="https://www.star-history.com/?repos=nanako0129%2Fbopomola&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=nanako0129%2Fbopomola&type=date&theme=dark&legend=top-left">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=nanako0129%2Fbopomola&type=date&legend=top-left">
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=nanako0129%2Fbopomola&type=date&legend=top-left">
-  </picture>
-</a>
-
-Nanako0129/BopoMola 隨時間推移的 GitHub Star 成長趨勢。
-
----
-
-## 贊助
-
-善解是一個人利用空閒時間開發、免費開源的專案。贊助會用在模型訓練的雲端運算、測試與發版的基礎設施，以及持續改進選字的時間。如果善解對你有幫助，可以在 Patreon 支持它的開發。
-
-[![在 Patreon 支持善解](https://img.shields.io/badge/Support_on_Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/cw/Nanako0129/membership)
+[修改與來源聲明](ZHIYI-BOPOMO-NOTICE.txt) · [程式授權 Apache-2.0](LICENSE) · [詞庫與模型授權](LICENSES/data.md) · [VS Code 繁中語料](LICENSES/vscode-loc-MIT.txt) · [Sparkle](LICENSES/Sparkle-MIT.txt)

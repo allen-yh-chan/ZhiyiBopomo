@@ -1,4 +1,7 @@
 # WIN-FIX-E 契約：Windows 候選窗與 `↓` 候選範圍跟隨游標（對齊微軟注音）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
+
+> **知意維護註**　這份契約記錄上游 Windows 變更，原驗收採用 `key_scheme == 0` 的預設設定作對照。知意在 macOS 與試打視窗另開啟字首選字，共用向右選字的起點。下列 §3.1 已標出這條路徑。現行操作見 `docs/spec/keys-and-composition.md` §6.1，原驗收數字不適用於知意開啟新功能的測試。
 
 > 基準分支：`origin/main` `86bbfaa6edd11188c7a2ea070c27d1b05b5665b4`（v1.0.0 發版前微軟注音對齊收斂，已獲維護者核准修改 `core/`，嚴格限 `key_scheme == 1` 路徑）。
 > 目標：讓 Windows 版（`key_scheme == 1`）按 `↓` 開啟的候選窗位置與候選範圍（句首、句中、句尾、選字後游標移動）與 Windows 11 25H2 微軟注音完全一致，且打字時自動出現的被動預測清單（善解自有功能，保留）左緣亦跟隨游標所在字，不再退回詞段開頭。
@@ -21,7 +24,7 @@
      - **候選範圍**：從 `start` 往右取連續非標點音節段 `[start, start + avail)`（句尾時 `avail <= 1`，僅列最後一字；句首與句中時列出讀音等於 `syls[start .. start + l]` 的詞與單字，長度 `l` 由長至短），並由 `shown_first()` 將與 `span_text(start, start + l)` 相同的首筆詞庫項移至最前且選取。
      - **選字與游標移動**：點選或數字鍵選取長度為 `l` 的候選後，替換 `[start, start + l)` 並將 `cursor` 移至 `start + l`（句首選 2 字詞移至 `2`、句中選 1 字移至 `cursor + 1`、句尾選 1 字仍留句尾 `N`）。
      - **`active_span_utf16_*` 與 `forget_highlighted`**：開窗時 `active_span_utf16_start / len` 對應實際作用區間 `[start, start + l)`，故 `candlayout::anchor_span` 自動取 `start` 處首個 Unicode scalar，使窗左緣對齊該字（`0 px`）。
-   - **100% 隔離 `key_scheme == 0`**：所有新行為嚴格由 `self.key_scheme == 1`（及開窗當下鎖定之 `Cands.anchor_start: Option<usize>`）控制；`key_scheme == 0`（含 macOS 與全部評測 CLI）行為逐位元組不變。
+   - **保留傳統模式**　此 Windows 變更以 `key_scheme == 0` 且字首選字關閉的既有測試與評測為對照，要求輸出逐位元組不變。
 2. **被動預測清單（`candidate_selected < 0`）左緣跟隨游標（`windows/tip/src/candlayout.rs`）**：
    - 保留善解打字時自動出現的被動預測清單功能。
    - 被動預測列（`out.candidate_selected < 0`）不再優先錨定 `active_span_utf16_start`（詞段開頭），改依游標所在字定位：
@@ -34,7 +37,7 @@
 
 ### 非目標
 - 不更改 `ShanjieOutput` C ABI 結構佈局或 `windows/proto` 線上協定版本（`PROTO` 不變）。
-- 不更改 `key_scheme == 0`（Mac 版按鍵與開窗規則）與任何模型／詞庫／評測輸出。
+- 原 Windows 變更不調整 `key_scheme == 0` 預設按鍵與開窗規則，也不改動模型、詞庫或評測輸出。
 - 不更改 `macos/`、`cli/`、`data/`、`eval/`、`scripts/`（`scripts/windows/` 除外）。
 - 不更改 `candlayout::place` 的上下翻轉或螢幕工作區左右夾限規則。
 - 不更改 `↑`（規則 `16u`）前兩次原地換游標前單字之行為（第三次開窗詳見 §3.1 處理）。
@@ -72,25 +75,27 @@
 
 ## 3. 設計規格與受影響模組
 
-### 3.1 `core/src/engine.rs`（全部嚴格以 `key_scheme == 1` / `Cands.anchor_start` 隔離）
+### 3.1 `core/src/engine.rs` 的選字起點與開窗規則
 
 1. **`Cands` 新增 `anchor_start: Option<usize>`**：
-   - `None`：`key_scheme == 0` 全部路徑，以及 `up_swap`（規則 `16u`）第 1–2 次原地換單字。既有公式 `[0, l)`（`cursor == 0`）或 `[cursor - l, cursor)`（`cursor > 0`）一字不改。
-   - `Some(start)`：`key_scheme == 1` 開窗鎖定之起始音節索引。
-   - `Cands::new(...)` 維持預設 `anchor_start: None`（零誤觸既有呼叫點），僅在 `key_scheme == 1` 開窗路徑明確設為 `Some(start)`。
+   - `None` 用於 `key_scheme == 0` 關閉字首選字時的一般開窗。範圍為 `[0, l)`（`cursor == 0`）或 `[cursor - l, cursor)`（`cursor > 0`）。規則 `16u` 的前兩次 ↑ 直接換字，不開窗。
+   - `Some(start)` 是向右選字的起點，適用於 Windows 規則 `15d`、`16u` 的候選窗，以及知意啟用字首選字後在完整音節上按空白鍵或 ↓ 打開的候選窗。
+   - `Cands::new(...)` 預設 `anchor_start: None`。建立清單時記下該次開窗的 `anchor_start`，包括英文、數字與標點清單。
 2. **輔助函式**：
-   - `ms_down_anchor(&self) -> Option<usize>`：`if self.syls.is_empty() { None } else if self.cursor < self.syls.len() { Some(self.cursor) } else { Some(self.syls.len() - 1) }`。
+   - `forward_anchor(&self) -> usize` 在非空組字區回傳 `self.cursor.min(self.syls.len() - 1)`。空組字在呼叫前處理。
    - `avail_for(&self, anchor_start: Option<usize>) -> usize`：
      - `None`：呼叫原 `self.avail()`（零改動）。
      - `Some(start)`：`(start..self.syls.len()).take_while(|&i| !self.is_punct(i)).count()`。（句尾 `start = N - 1` 時，非標點為 `1`、標點為 `0`；句首／句中為從 `start` 往右連續非標點段長。）
    - `cand_span(&self, anchor_start: Option<usize>, l: usize) -> (usize, usize)`：
      - `Some(s)`：`(s, (s + l).min(self.syls.len()))`。
      - `None`：`if self.cursor == 0 { (0, l.min(self.syls.len())) } else { (self.cursor.saturating_sub(l), self.cursor) }`。
-3. **`dispatch_key` 與 `open_candidates_with_anchor(&mut self, rows: Vec<Pred>, anchor_start: Option<usize>)`**：
-   - `KeyKind::Down if ms`：呼叫 `self.open_candidates_with_anchor(Vec::new(), self.ms_down_anchor()); self.shown_first();`（不將往左方向算出的 `self.pred` 預測列混入 `↓` 候選清單最前，避免「他很喜歡」在句尾把「很喜歡」插在「歡」前面，亦避免 `choose` L6961 誤套用往左區間；打字中無開窗時的被動預測列完全不受影響）。
-   - `KeyKind::Space | KeyKind::Down`（`!ms`，即 `key_scheme == 0`）：呼叫 `self.open_candidates_with_anchor(old, None)` — 100% 走原路徑。
-   - `up_swap`（`↑`，規則 `16u`）第 3 次開窗（`run.steps.is_empty()`，此時必有 `a > 0`）：呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(a - 1))` 並設單字上限（或若 `a == self.syls.len()` 則與 `ms_down_anchor()` 全同、僅列最後一字 `a - 1`；若 `0 < a < self.syls.len()` 亦對齊被 `↑` 剛換過的 `a - 1` 並限 `max_len = 1` 單字清單，確保 `↑` 只動游標前那一字且 `k18_*` 與 `engine_pred_async` 測試維持一致）後接 `self.shown_first()`。
-   - 實作上可在 `open_candidates_with_anchor(rows, anchor_start, max_l_cap: Option<usize>)` 傳入 `max_l_cap`：`↓` 傳 `None`（句尾因 `avail == 1` 自然僅列單字；句首／句中列 `[start..start+l)` 長詞到單字），`up_swap` 第 3 次傳 `Some(1)`（永遠只列 `syls[a - 1..a]` 的單字清單並將目前字置頂，與 §4.1.1 規則 `16u` 與 `docs/windows/ms-zhuyin-ref.md` 實測完全一致）。
+3. **`dispatch_key` 與 `open_candidates_with_anchor(&mut self, rows: Vec<Pred>, anchor_start: Option<usize>, max_l_cap: Option<usize>)`**：
+   - `key_scheme == 1` 按 ↓ 時呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(self.forward_anchor()), None);`，再呼叫 `self.shown_first();`（不將往左方向算出的 `self.pred` 預測列混入 `↓` 候選清單最前，避免「他很喜歡」在句尾把「很喜歡」插在「歡」前面，亦避免 `choose` 誤套用往左區間；打字中無開窗時的被動預測列完全不受影響）。
+   - `key_scheme == 0` 的空白鍵與 ↓ 在音節已完成時依下列規則開窗。空白鍵先依 `docs/spec/english-mixed.md` §5.4 處理插入空白與段首例外。
+     - 字首選字開啟時呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(self.forward_anchor()), None)`。不帶預測列，也不執行 Windows 的 `shown_first`。
+     - 字首選字關閉時呼叫 `self.open_candidates_with_anchor(old, None, None)`。一般詞庫窗與數字窗可接收原預測列。
+   - 規則 `16u` 第 3 次 ↑ 開窗時，`up_swap` 呼叫 `self.open_candidates_with_anchor(Vec::new(), Some(a - 1), Some(1))`，再呼叫 `self.shown_first()`。
+   - `max_l_cap` 是詞長上限。↓ 傳 `None`，在末尾僅剩最後一個單位可列。`up_swap` 傳 `Some(1)`，只列游標左邊的單字。
    - `avail == 0` 時之 `touching`：`anchor_start.unwrap_or_else(|| if a == 0 { 0 } else { a - 1 })`；若 `touching` 為英文／數字／標點 token 並建出 `Cands`，亦寫入 `c.anchor_start = anchor_start`（註：在 `anchor_start.is_some()` 且 `cursor < syls.len()` 時，`digit_syllable_alt` 不應跨游標往左覆蓋，僅在 `anchor_start.is_none() || self.cursor == self.syls.len()` 時附加 `dalt`）。
 4. **`window_list_for`、`variant_move_for`、`open_with_rows_for`**：
    - `mixed_item()` 與 `whole_item()` 本身已要求 `self.cursor == self.syls.len()`（僅句尾成立），在 `ms` 句尾仍保留「CP值」等中英混合詞置首行為（維持 `key_scheme_1_keeps_the_mixed_word_first` 測試通過）；在句首／句中因 `cursor < syls.len()` 自然為 `None`。
@@ -132,7 +137,7 @@
 ### 3.3 文件同步清單（同一個 PR 一次改齊）
 - `core/include/shanjie.h`（L212–215 `shanjie_engine_set_key_scheme` 註解：載明 `key_scheme == 1` 下 `↓` 依游標位置開窗、句首／句中往右、句尾取末字、選字後游標移至 `start + l`）。
 - `docs/spec/keys-and-composition.md`（原 `s3a.md` 現行按鍵規則表：§4.1.1 規則 `15d`、`16u` 與備註 L190–199，以及 §6.1–§6.2 L294–304 補上 `key_scheme == 1` 候選範圍與選字後游標移動之交叉參照）。
-- `docs/spec/prediction.md`（§5 L194–198：載明 `key_scheme == 1` 的 S2 `↓` 與第 3 次 `↑` 候選窗不夾帶往左方向算出之被動預測列項目；S1 未完成音節與 `key_scheme == 0` 規則不變）。
+- `docs/spec/prediction.md` §5 說明 Windows 與知意字首選字開窗都不帶左側預測項，並列出未完成音節與傳統模式的處理方式。
 - `docs/spec/windows-tip.md`（§3.7 L228、§3.15 L347、§4.2 L401、§4.6 L531–535「不照微軟的列」、§6.11 L1021 說明更新）。
 - `docs/windows/ms-zhuyin-ref.md`（補記 Win11 25H2 `↓` 句首／句中／句尾／選字後游標實測對照）。
 
@@ -141,7 +146,7 @@
 ## 4. 驗收條件、測試與回滾
 
 ### 驗收條件（AC）
-- **AC-1（核心單元測試與 `key_scheme == 0` 隔離）**：
+- **AC-1（上游核心單元測試與 `key_scheme == 0` 預設設定隔離）**：
   - `core/tests/engine_scheme.rs` 新增與更新測項，覆蓋 `key_scheme == 1` 下：
     1. 句首（`Home` / `←×N`）按 `↓`：列 `[0..l)` 多字詞與單字、目前顯示項置首、`active_span` 起點為 `0`、選長度 `l` 後游標移至 `l`；
     2. 句中（`←`、`← ←`、`→`）按 `↓`：列 `[cursor..cursor+l)` 多字詞與單字、目前顯示項置首、`active_span` 起點為 `cursor`、選長度 `l` 後游標移至 `cursor + l`；
@@ -150,9 +155,9 @@
     5. 依新 `key_scheme == 1` 語意同步更新兩項舊測項（不弱化覆蓋）：
        - `core/tests/engine_scheme.rs::k18_down_opens_with_the_shown_item_first`：於 2 音節 `"甲乙"`／`"丙丁"` 測試改先按 `Home` 再按 `Down` 驗證句首 2 字詞置首與選後游標移至 `2`，並補測句尾直接按 `Down` 僅列末字；
        - `core/tests/engine_w8_core.rs::vertical_expand_reclamped_on_cmd_backspace`：將 `hao_count` 個單字改放於 `ㄋㄧˇ` 並於開窗前按 `Home`，使 2 字新詞 `taught`＋`two_w` 與單字清單在 `key_scheme == 1` 下仍完整驗證 `10→9` 收合與 `28→27` 維持展開之轉態；
-    6. `key_scheme == 0` 全部既有測試（含 `mac_scheme0_*`、`setting_scheme_0_equals_the_default_field_by_field`）不改動且全過。
+    6. `key_scheme == 0` 關閉字首選字的既有測試（含 `mac_scheme0_*`、`setting_scheme_0_equals_the_default_field_by_field`）不改動且全過。
   - 於 Mac 執行 `make test-rust` 全部通過（含 `core`、`cli`、`windows/proto`、`windows/tip`、`windows/host` 等）。
-- **AC-2（`key_scheme == 0` 評測與重播逐位元組不變證明，照 `docs/spec/evaluation.md` §7.10）**：
+- **AC-2（上游 `key_scheme == 0` 預設設定的評測與重播逐位元組不變證明，照 `docs/spec/evaluation.md` §7.10）**：
   - 在 `86bbfaa6` 與本 PR head 各編譯 `shanjie-eval` 與 `shanjie-replay`：
     1. `shanjie-eval` 於 v1.0.0 出貨設定下跑全部 3 個公開集合（`dev302`、`typing76` 打字測驗、`user-reported` 錯字回報）× 兩種設定（`chat`、`formal`），共 **6 份 `--rowstats`** 檔案逐位元組相同（`cmp` 與 SHA-256 全符）；
     2. `shanjie-replay --correct`（實際執行 `core/src/engine.rs` 開窗與選字路徑）於 v1.0.0 出貨設定下跑 `dev302`（`chat`、`--learn off`）與 `user-reported`（`chat`、`--learn off` 與 `--learn on`），共 **3 組 `--rowstats` 與 `--keys`** 逐位元組相同；

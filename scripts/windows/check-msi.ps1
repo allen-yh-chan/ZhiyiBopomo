@@ -1,5 +1,6 @@
 ﻿#Requires -Version 7
 <#
+Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 Checks a built installer against the installer contract: decompiles it with WiX's dark.exe (-sras: every action with its sequence number;
 -x: the installed files and the Binary table extracted) and reads that XML, then the extracted files with dumpbin. Prints every row it
 reads, one line per finding, and exits 1 when anything differs. Every failure line starts with "FAIL [<area>]" so a broken copy can be
@@ -258,7 +259,7 @@ $expectedFiles = @(
     'data\lm\bigram.sjlm', 'data\lm\classes.sjc', 'data\lm\kn.sjkn', 'data\lm\trigram.sjt3', 'data\lm\trigram-chat.sjt3', 'data\lm\tinylm.sjtl', 'data\lm\colloquial.sjlm',
     'LICENSES\McBopomofo-MIT.txt', 'LICENSES\data.md', 'LICENSES\name-suggestion-index-BSD-3-Clause.txt', 'LICENSES\colloquial-attribution.tsv',
     'LICENSES\MOE-dict-revised-terms.txt', 'LICENSES\MOE-dict-concised-terms.txt',
-    'LICENSES\CC-BY-SA-4.0-attribution.txt'
+    'LICENSES\CC-BY-SA-4.0-attribution.txt', 'LICENSES\vscode-loc-MIT.txt', 'LICENSES\ZHIYI-BOPOMO-NOTICE.txt'
 )
 $files = @{}
 foreach ($f in Nodes '//w:File') {
@@ -314,6 +315,15 @@ if ($winuiFiles.Count -eq 0) {
     if (@($winuiFiles | Where-Object { $_ -ilike 'zh-TW\*' }).Count -lt 1) {
         Fail 'Files' 'missing zh-TW WinUI 3 resource files'
     }
+}
+
+Section 'Zhiyi notices'
+foreach ($source in 'LICENSES\vscode-loc-MIT.txt', 'ZHIYI-BOPOMO-NOTICE.txt') {
+    $rel = Join-Path 'LICENSES' (Split-Path -Leaf $source)
+    if (-not $files.ContainsKey($rel)) { continue } # Reported in Files.
+    $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $files[$rel]).Hash
+    $want = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Repo $source)).Hash
+    if ($got -ne $want) { Fail 'Zhiyi notices' "$rel differs from $source" }
 }
 
 # The models and the colloquial attribution list equal data/*.sha256.

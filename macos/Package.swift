@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import Foundation
 import PackageDescription
 
@@ -10,7 +11,7 @@ let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().delet
 let libcore = repoRoot + "/target/release/libcore.a"
 
 let package = Package(
-    name: "Shanjie",
+    name: "ZhiyiBopomo",
     platforms: [.macOS("26.0")],
     // The first external dependency (docs/spec/install-and-update.md §2.2, §3.7, §7.2–§7.4): Sparkle, pinned exactly. 2.9.0 added signed
     // feeds, 2.9.2 fixed two security issues and 2.9.5 and 2.9.6 three more (2.10.0: docs/spec/install-and-update.md
@@ -33,8 +34,10 @@ let package = Package(
             name: "ShanjieInstall",
             linkerSettings: [.linkedFramework("Carbon")]
         ),
+        // A standalone typing window, with no IMK registration or updater.
+        .executableTarget(name: "ZhiyiBopomoTrial", dependencies: ["ShanjieKit", "ShanjieInstall"]),
         .executableTarget(
-            name: "Shanjie",
+            name: "ZhiyiBopomo",
             // Sparkle only here: ShanjieKit and the tests stay free of it (the update decisions they test live in ShanjieKit).
             dependencies: ["ShanjieKit", "ShanjieInstall", "UpdateHost", .product(name: "Sparkle", package: "Sparkle")],
             // The IMK glue only: IMKInputController's overrides cannot be main-actor isolated in

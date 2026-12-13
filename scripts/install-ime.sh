@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Install 善解輸入法.app as the current user's input method (docs/spec/install-and-update.md).
 # Run by the user. Agents and CI only run it through scripts/test-install-ime.sh, with HOME
 # on a temporary directory, a stub app and SHANJIE_INSTALL_FILES_ONLY=1. No sudo: it writes only to
@@ -13,6 +14,8 @@
 #                                        copy is upgraded too
 #   com.nyanako.inputmethod.shanjie.dev  善解（開發版）.app (the default local build), previous kept as
 #                                        .shanjie-dev-previous; never touches the shipping copy
+#   org.zhiyibopomo.inputmethod.zhiyi   知意注音.app on a fresh install. Keep the existing 知意注音.app
+#                                        or Zhiyi Bopomo.app on update, isolated from BopoMola.
 #   anything else                        refused
 #
 # Going back to a version without the App Sandbox (0.4.x or earlier; docs/spec/install-and-update.md §9.2): the sandboxed version moved
@@ -38,17 +41,54 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 
 [ -n "${HOME:-}" ] || fail "HOME is empty"
 [ "$(id -u)" -ne 0 ] || fail "do not run this with sudo or as root"
-[ "$#" -eq 1 ] || fail "usage: $0 <path to 善解輸入法.app or 善解（開發版）.app>"
+if [ "$(basename "$0")" = "安裝知意注音.command" ]; then
+  [ "$#" -eq 0 ] || fail "This installer only accepts the adjacent 知意注音.app"
+  set -- "$(cd "$(dirname "$0")" && pwd -P)/知意注音.app"
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist")" = org.zhiyibopomo.inputmethod.zhiyi ] \
+    || fail "找不到相符的知意注音.app，請重新建置。"
+  codesign --verify --deep --strict "$1" || fail "知意注音簽章驗證失敗，請重新建置。"
+fi
+[ "$#" -eq 1 ] || fail "usage: $0 <path to 知意注音.app, 善解輸入法.app or 善解（開發版）.app>"
 SRC="$1"
-[ -d "$SRC" ] && [ -x "$SRC/Contents/MacOS/shanjie" ] || fail "$SRC is not an input method bundle (Contents/MacOS/shanjie is missing)"
+EXECUTABLE=shanjie
 SHIPPING_ID=com.nyanako.inputmethod.shanjie
 ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SRC/Contents/Info.plist" 2>/dev/null || true)"
 IM="$HOME/Library/Input Methods"
 case "$ID" in
   "$SHIPPING_ID")     NAME=善解輸入法 LEGACY="$IM/shanjie.app" PREV="$IM/.shanjie-previous" ;;
   "$SHIPPING_ID.dev") NAME=善解（開發版） LEGACY='' PREV="$IM/.shanjie-dev-previous" ;;
-  *) fail "$SRC has bundle ID '$ID'; only $SHIPPING_ID and $SHIPPING_ID.dev are installed" ;;
+  org.zhiyibopomo.inputmethod.zhiyi) NAME=知意注音 LEGACY='' PREV="$IM/.zhiyibopomo-previous" EXECUTABLE=ZhiyiBopomo ;;
+  *) fail "$SRC has bundle ID '$ID'; unrecognized input method bundle ID" ;;
 esac
+[ -x "$SRC/Contents/MacOS/$EXECUTABLE" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$SRC/Contents/Info.plist")" = "$EXECUTABLE" ] \
+  || fail "$SRC is not an input method bundle (expected Contents/MacOS/$EXECUTABLE)"
+# Use the installed name on updates. Reusing an old path for a different
+# bundle ID can leave macOS clients with conflicting input source records.
+check_zhiyi_bundle() {
+  local existing_id
+  [ -d "$1" ] || fail "$1 不是 App 目錄。請先備份並確認檔案用途，保留原檔，勿直接覆寫。"
+  existing_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
+  case "$existing_id" in
+    "$ID"|org.contextzhuyin.inputmethod.zhiyi) return 0 ;;
+    *) fail "$1 的識別碼不符或無法讀取。請先備份再核對來源，勿直接覆寫。若為隱藏的上一版備份，請參閱 ZhiyiBopomo.md「更新與輸入來源」。" ;;
+  esac
+}
+DISPLAY_NAME="$NAME"
+if [ "$EXECUTABLE" = ZhiyiBopomo ]; then
+  [ ! -L "$IM" ] && [ ! -L "$PREV" ] || fail "知意安裝目錄或備份是連結，已停止。"
+  installed=''
+  for candidate in "知意注音" "Zhiyi Bopomo"; do
+    path="$IM/$candidate.app"
+    [ ! -L "$path" ] || fail "$path 是連結，已停止。"
+    [ -e "$path" ] || continue
+    [ -z "$installed" ] || fail "找到兩份知意。請先在「活動監視器」核對執行中的 ZhiyiBopomo 路徑，依 ZhiyiBopomo.md「更新與輸入來源」處理。"
+    check_zhiyi_bundle "$path"
+    installed="$candidate"
+  done
+  # A previous version is rotated only when replacing an installed copy.
+  if [ -n "$installed" ] && [ -e "$PREV" ]; then check_zhiyi_bundle "$PREV"; fi
+  NAME="${installed:-$NAME}"
+fi
 DEST="$IM/$NAME.app"
 SYSTEM_IM="/Library/Input Methods"
 NO_COPY="${SHANJIE_INSTALL_NO_COPY:-}"
@@ -115,8 +155,8 @@ cleanup() {
     mv "$STAGE/$NAME.app" "$DEST" || true
     # Not "rerun the script": that would keep this version as the previous one and drop the real one.
     echo "interrupted: the new version is in place but not registered. Run:" >&2
-    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/$NAME.app" >&2
-    echo "  ~/Library/Input\\ Methods/$NAME.app/Contents/MacOS/shanjie install" >&2
+    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
+    echo "  ~/Library/Input\\ Methods/\"$NAME.app\"/Contents/MacOS/$EXECUTABLE install" >&2
   fi
   [ -z "$STAGE" ] || rm -rf "$STAGE"
 }
@@ -163,6 +203,11 @@ if [ -e "$LEGACY" ]; then
   fi
 fi
 
+if [ "$EXECUTABLE" = ZhiyiBopomo ]; then
+  echo "啟用知意注音後，在「文字編輯」的空白文件切到知意，關閉大寫鎖定，打 2u4u4wu6 應出現「第一題」。"
+  echo "若只有某個 App 會跳回 ABC，請先儲存工作，用 ⌘Q 結束該 App 再重開。若仍無法切換，請儲存工作後登出 Mac 再登入，不必重裝。"
+fi
+
 # Test hook (scripts/test-install-ime.sh): stop after the file swap, before touching running
 # processes or the input source registry.
 if [ "$FILES_ONLY" = 1 ]; then
@@ -185,7 +230,10 @@ esc() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
 LOCATIONS="$(esc "$REAL_HOME/Library/Input Methods/")"
 # The shipping ID may also run from /Library (docs/spec/install-and-update.md §5.7); -U keeps it to this account.
 [ "$ID" = "$SHIPPING_ID" ] && LOCATIONS="($LOCATIONS|$(esc "$SYSTEM_IM/"))"
-PATTERN="^$LOCATIONS$NAMES\\.app/Contents/MacOS/shanjie( |\$)"
+# The first 知意注音 builds used the upstream executable name in this same app folder.
+PROCESS="$EXECUTABLE"
+[ "$EXECUTABLE" != ZhiyiBopomo ] || PROCESS='(ZhiyiBopomo|shanjie)'
+PATTERN="^$LOCATIONS$NAMES\\.app/Contents/MacOS/$PROCESS( |\$)"
 ME="$(id -u)"
 rc=0
 pkill -U "$ME" -f "$PATTERN" || rc=$?
@@ -193,7 +241,7 @@ pkill -U "$ME" -f "$PATTERN" || rc=$?
 # Wait for it to exit, so the new process can take over the input method's connection name.
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -U "$ME" -f "$PATTERN" >/dev/null || break; sleep 0.5; done
 pgrep -U "$ME" -f "$PATTERN" >/dev/null \
-  && echo "warning: a shanjie process is still running after 5 s; if the old version keeps serving input, log out and back in" >&2
+  && echo "warning: $EXECUTABLE is still running after 5 s; if the old version keeps serving input, log out and back in" >&2
 
 # The installer app (docs/spec/install-and-update.md §6.1) registers and enables in its own
 # process, so it stops here, after the file swap, lsregister -f and stopping the old process.
@@ -209,12 +257,13 @@ fi
 #    list. docs/spec/install-and-update.md §5.8: `install` registers only when the system does not know the
 #    mode yet, so an update of an enabled copy changes nothing and prints "registration skipped".
 rc=0
-"$DEST/Contents/MacOS/shanjie" install || rc=$?
+"$DEST/Contents/MacOS/$EXECUTABLE" install || rc=$?
 if [ "$rc" -eq 3 ]; then
   # Not accepted yet is fixed in System Settings, not by running anything again; rerunning the
   # whole script would keep the version just installed as the previous one and delete the real
   # previous version.
-  echo "系統還沒接受新的輸入法：請打開「系統設定 → 鍵盤 → 輸入方式」，按「+」，選「繁體中文」裡的「${NAME}」，按「加入」。" >&2
+  echo "系統尚未啟用輸入法。請到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文」裡的「${DISPLAY_NAME}」，按「加入」。" >&2
+  echo "若清單中仍找不到，請儲存工作，登出再登入後重試。無須重新安裝。" >&2
   exit 3
 fi
 if [ "$rc" -ne 0 ]; then
@@ -229,12 +278,14 @@ if [ "$rc" -ne 0 ]; then
     echo "  $LSREGISTER -f ~/Library/Input\\ Methods/shanjie.app" >&2
     echo "  then log out and back in, and add 善解（標準） or 善解（倚天） in System Settings > Keyboard > Input Sources" >&2
   elif [ -d "$PREV" ]; then
+    PREV_EXECUTABLE="$EXECUTABLE"
+    [ ! -x "$PREV/Contents/MacOS/shanjie" ] || PREV_EXECUTABLE=shanjie
     echo "To go back to the previous version:" >&2
-    echo "  rm -rf ~/Library/Input\\ Methods/$NAME.app" >&2
-    echo "  mv ~/Library/Input\\ Methods/$(basename "$PREV") ~/Library/Input\\ Methods/$NAME.app" >&2
-    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/$NAME.app" >&2
+    echo "  rm -rf ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
+    echo "  mv ~/Library/Input\\ Methods/$(basename "$PREV") ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
+    echo "  $LSREGISTER -f ~/Library/Input\\ Methods/\"$NAME.app\"" >&2
     echo "  pkill -f '$PATTERN'" >&2
-    echo "  ~/Library/Input\\ Methods/$NAME.app/Contents/MacOS/shanjie install" >&2
+    echo "  ~/Library/Input\\ Methods/\"$NAME.app\"/Contents/MacOS/$PREV_EXECUTABLE install" >&2
   fi
   # docs/spec/install-and-update.md §9.2: the first sandboxed run moved the data, so an older version without
   # the sandbox starts empty.
@@ -246,6 +297,11 @@ if [ "$rc" -ne 0 ]; then
     echo "https://github.com/Nanako0129/BopoMola/blob/main/docs/sandbox-restore.md" >&2
   fi
   exit 1
+fi
+
+if [ "$EXECUTABLE" = ZhiyiBopomo ]; then
+  echo "知意注音已啟用。可用 Control＋空白鍵切換知意與 ABC。"
+  exit 0
 fi
 
 echo

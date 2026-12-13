@@ -1,4 +1,5 @@
 # C ABI 的版本、回傳碼與相容規則
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 
@@ -170,6 +171,8 @@
 | `set_demote` | 1 |
 | `set_prediction` | 1 |
 | `set_candidate_vertical` | 0（橫排） |
+| `set_context_model` | 預設 0。知意注音的 macOS 輸入法及試打視窗設為 1，啟用[語境模型](decoder.md#461-知意的語境模型)。影響後續解碼，不改變選字方向。成功回傳 0，空指標回傳 1，傳入 0、1 之外的值回傳 2。 |
+| `set_forward_selection` | 0（預設）。知意注音的 macOS 輸入法和試打視窗設為 1，從游標右側選字。每次開窗時決定起點，詳見 [按鍵與組字 §6.1](keys-and-composition.md#61-候選範圍與排序)。函式只回傳狀態碼，成功為 0，引擎為空指標時為 1，傳入 0、1 以外的值為 2 且設定不變。 |
 | `set_key_scheme` | 0（現行規則；1 是微軟注音的按鍵習慣，只有 Windows 版的文字服務呼叫） |
 | `set_vertical_expand` | 0（關閉；1 允許 `key_scheme` 1 的直排候選窗在 `candidate_total > 9` 時以 `Tab` / `Shift+Tab` / `→` 展開為三欄 3×9，最多 27 項） |
 | `set_punct_layout` | 0（蘋果注音的標點鍵；1 是小麥注音的排列，`docs/spec/keys-and-composition.md` §8.1，只有 macOS 的殼呼叫） |

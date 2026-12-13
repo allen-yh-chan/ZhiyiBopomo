@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 // Menu bar icon (docs/spec/macos-shell.md §1): 解 in a rounded square, monochrome template,
 // drawn locally with CoreText from a system font. Nothing is downloaded.
 //
@@ -6,8 +7,8 @@
 // The TIFF holds a 16 px and a 32 px (Retina) representation of the same 16 pt image.
 import AppKit
 
-guard CommandLine.arguments.count == 2 else {
-    FileHandle.standardError.write(Data("usage: make-icon.swift <out.tiff>\n".utf8))
+guard (2...3).contains(CommandLine.arguments.count) else {
+    FileHandle.standardError.write(Data("usage: make-icon.swift <out.tiff> [app name]\n".utf8))
     exit(64)
 }
 
@@ -30,9 +31,10 @@ func draw(pixels: Int) -> NSBitmapImageRep {
     box.lineWidth = 1.2
     box.stroke()
 
-    // 解, centred on its glyph bounds.
+    // Centre the glyph on its bounds.
     let font = CTFontCreateUIFontForLanguage(.system, 10.5, "zh-Hant" as CFString)!
-    let text = NSAttributedString(string: "解", attributes: [
+    let glyph = CommandLine.arguments.dropFirst(2).first == "知意注音" ? "知" : "解"
+    let text = NSAttributedString(string: glyph, attributes: [
         .font: font, .foregroundColor: NSColor.black,
     ])
     let line = CTLineCreateWithAttributedString(text)

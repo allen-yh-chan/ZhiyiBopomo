@@ -1,6 +1,6 @@
 #!/bin/bash
-# Downloads the model files into data/lm and checks them against data/*.sha256: the one copy of this step for every
-# ci.yml job (docs/spec/release-and-ci.md). release.yml keeps its own.
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
+# Download the models into data/lm and verify their checksums.
 #
 # The bigram model is not in git (docs/spec/models.md); it is the sj-lm-7-9.7m release asset, its word-class table (S2k) is the
 # sj-wc-6-512c asset and its Kneser-Ney side file (kn-core) is the sj-kn-2-397k asset. The small model of 語意校正 (S7c-2b) is the
@@ -8,13 +8,13 @@
 # and chat profiles (trigram-core) are the sj-cx-2-7.7m and sj-cx-2-950k assets (both bound to sj-lm-7-9.7m's hash). The colloquial table (常談 SJ-CL-2-69K,
 # docs/spec/semantic-rerank.md §4) and its attribution list are the sj-cl-2-69k assets.
 # Checking them first fails a job in seconds with a clear message instead of after the build. The hash files are also
-# read by build-app.sh and release.yml; cli/tests/golden.rs repeats the first two, so a model switch updates both
+# read by build-app.sh; cli/tests/golden.rs repeats the first two, so a model switch updates both
 # (docs/spec/models.md §11).
 #
-# Needs gh with a token (GH_TOKEN in Actions). The repository is $GITHUB_REPOSITORY, which Actions sets.
+# The pinned model releases belong to upstream, including on forks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-get() { gh release download "$1" --repo "$GITHUB_REPOSITORY" -D data/lm "${@:2}"; }
+get() { gh release download "$1" --repo Nanako0129/BopoMola -D data/lm "${@:2}"; }
 get sj-lm-7-9.7m -p bigram.sjlm
 get sj-wc-6-512c -p classes.sjc
 get sj-kn-2-397k -p kn.sjkn

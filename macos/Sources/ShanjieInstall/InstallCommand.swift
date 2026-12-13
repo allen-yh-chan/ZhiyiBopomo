@@ -1,7 +1,8 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import Foundation
 
 /// docs/spec/install-and-update.md §5.8, §6.2 / docs/spec/install-and-update.md: what `shanjie install` prints
-/// and exits with. Pure, so it is unit tested; `Shanjie/main.swift` only runs it and prints.
+/// and exits with. Pure, so it is unit tested; `ZhiyiBopomo/main.swift` only runs it and prints.
 public enum InstallCommand {
     public struct Report: Equatable, Sendable {
         public var exitCode: Int32
@@ -12,11 +13,11 @@ public enum InstallCommand {
         }
     }
 
-    static let settingsSteps = "install: open System Settings > Keyboard > Input Sources, press +, choose BopoMola under Chinese (Traditional) and press Add"
-
     /// `acceptedAfterWait` is the result of `Registration.waitUntilAccepted` (only read for a
     /// skipped `notAccepted`).
-    public static func report(_ result: Registration.Result, acceptedAfterWait: Bool) -> Report {
+    public static func report(_ result: Registration.Result, acceptedAfterWait: Bool,
+                              productName: String = "BopoMola") -> Report {
+        let settingsSteps = "install: open System Settings > Keyboard > Input Sources, press +, choose \(productName) under Chinese (Traditional) and press Add"
         var messages: [String] = []
         if result.registerFailed { messages.append("install: warning: TISRegisterInputSource failed") }
         switch result.outcome {

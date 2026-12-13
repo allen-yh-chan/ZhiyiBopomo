@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! `--tinylm` / `--tinylm-scores` (docs/spec/semantic-rerank.md §9, acceptance 2) on the toy model of
 //! eval/golden/tinylm-tiny/. Its .sjtl records the hash of eval/golden/kn-tiny/bigram.sjlm, so it is refused with data/lm/bigram.sjlm
 //! as it is; the tests that need it accepted patch the 32 hash bytes (header offset 68) to the model they run with, loaded without
@@ -29,7 +30,10 @@ fn lm_path() -> String {
         std::fs::create_dir_all(&d).unwrap();
         for f in ["bigram.sjlm", "classes.sjc"] {
             let _ = std::fs::remove_file(d.join(f));
+            #[cfg(unix)]
             std::os::unix::fs::symlink(real.join(f), d.join(f)).unwrap();
+            #[cfg(not(unix))]
+            std::fs::copy(real.join(f), d.join(f)).unwrap();
         }
         d.join("bigram.sjlm").to_string_lossy().into_owned()
     })
@@ -529,7 +533,7 @@ fn a_boundary_model_keys_cli_rows_with_key_for_len() {
 }
 
 /// Verifies that `stderr` has a `tinylm: rerank n=...` line matching both `tools/bench.py`'s `RERANK` regex and
-/// `scripts/ci/latency_gate.py`'s `RERANK` regex, returning `(n, rows_kept_first)`.
+/// `scripts/bench/latency_gate.py`'s `RERANK` regex, returning `(n, rows_kept_first)`.
 fn parse_and_assert_rerank_stderr_line(stderr: &str) -> (usize, usize) {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let float_chars = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'.');

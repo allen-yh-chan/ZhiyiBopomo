@@ -1,6 +1,6 @@
 # 發版與 CI
 
-這份寫的是現在的行為。
+> **善解上游歷史參考**　知意已移除 GitHub Actions 工作流程和專用腳本。以下內容記錄上游設計。知意的建置與手動驗證見 [README](../../README.md) 和 [貢獻指南](../../CONTRIBUTING.md)。本機延遲測試可執行 `python3 scripts/bench/latency_gate.py --self-test`。
 
 範圍：`.github/workflows/ci.yml` 的 job 分工與略過判斷、`scripts/fetch-models.sh`、`scripts/ci-changes.sh`、`scripts/ci-shard.sh`、`scripts/ci-testset.py`、`scripts/check-ci-gate.sh`；`.github/workflows/release.yml` 的關卡、發版說明與 GitHub Release 的建立；`.github/workflows/latency-gate.yml`（在 macOS runner 上量延遲，§8）。簽章、公證與 Sparkle 的細節見 `docs/spec/install-and-update.md`；模型的命名與檔案見 `docs/spec/models.md`；評測與基準測試的量法見 `docs/spec/evaluation.md`。
 

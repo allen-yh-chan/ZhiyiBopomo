@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S3a C ABI (docs/spec/c-abi.md §1) over `engine::Engine`; declarations in `core/include/shanjie.h`.
 //! R2: every export runs under `catch_unwind` with a silent panic hook; errors are codes only, never text.
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -738,6 +739,44 @@ pub unsafe extern "C" fn shanjie_engine_set_candidate_vertical(
         unsafe { discard(engine) };
     }
     rc
+}
+
+/// Toggle the local character model for future composition (decoder.md §4.6.1).
+///
+/// # Safety
+/// `engine` is NULL or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn shanjie_engine_set_context_model(engine: *mut ShanjieEngine, enabled: u32) -> i32 {
+    guard(|| {
+        if engine.is_null() {
+            return SHANJIE_ERR_NULL;
+        }
+        if enabled > 1 {
+            return SHANJIE_ERR_INVALID;
+        }
+        // SAFETY: live handle, single-threaded use (docs/spec/c-abi.md §1).
+        unsafe { &mut (*engine).0 }.set_context_model(enabled == 1);
+        SHANJIE_OK
+    })
+}
+
+/// Choose the starting syllable of the next Mac candidate window (keys-and-composition.md §6.1).
+///
+/// # Safety
+/// `engine` is NULL or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn shanjie_engine_set_forward_selection(engine: *mut ShanjieEngine, enabled: u32) -> i32 {
+    guard(|| {
+        if engine.is_null() {
+            return SHANJIE_ERR_NULL;
+        }
+        if enabled > 1 {
+            return SHANJIE_ERR_INVALID;
+        }
+        // SAFETY: live handle, single-threaded use (docs/spec/c-abi.md §1).
+        unsafe { &mut (*engine).0 }.set_forward_selection(enabled == 1);
+        SHANJIE_OK
+    })
 }
 
 /// docs/spec/c-abi.md, docs/spec/keys-and-composition.md §4.1. `scheme` 0 (default) or 1: the key rules the engine follows; 1 adds the `m` rows (Microsoft Zhuyin habits, for the
@@ -2492,6 +2531,35 @@ mod tests {
         let (ok, out, _) = run_child("child_vertical", false);
         assert!(ok, "vertical child failed");
         assert!(out.contains("1 passed"), "child test actually ran");
+    }
+
+    #[test]
+    fn forward_selection_through_the_c_abi() {
+        if !is_child("forward_selection_through_the_c_abi") {
+            let (ok, out, _) = run_child("forward_selection_through_the_c_abi", false);
+            assert!(ok && out.contains("1 passed"), "forward selection child failed");
+            return;
+        }
+        let dir = tiny_dir("forward", "ㄋㄧˇ 你 -1.0\nㄏㄠˇ 好 -1.0\nㄏㄠˇ 郝 -2.0\n".as_bytes());
+        let e = new_engine(&dir, 0);
+        for c in "su3cl3".chars() {
+            send(e, key(CHAR, c));
+        }
+        send(e, key(LEFT, '\0'));
+        assert_eq!(vkey(e, key(SPACE, '\0')).2, ["你"]);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(ptr::null_mut(), 1) }, 1);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(e, 1) }, 0);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(e, 2) }, 2);
+        assert_eq!(unsafe { shanjie_engine_set_context_model(e, 0) }, 0);
+        assert_eq!(unsafe { shanjie_engine_set_forward_selection(ptr::null_mut(), 1) }, 1);
+        assert_eq!(unsafe { shanjie_engine_set_forward_selection(e, 1) }, 0);
+        assert_eq!(unsafe { shanjie_engine_set_forward_selection(e, 2) }, 2);
+        send(e, key(ESC, '\0'));
+        assert_eq!(vkey(e, key(DOWN, '\0')).2, ["好", "郝"]);
+        assert_eq!(unsafe { shanjie_engine_set_forward_selection(e, 0) }, 0);
+        assert_eq!(send(e, key(CHAR, '2')).1, "你郝");
+        unsafe { shanjie_engine_free(e) };
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     // ---- S2c: load_lm / set_profile ----

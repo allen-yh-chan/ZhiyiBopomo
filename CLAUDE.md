@@ -1,4 +1,5 @@
 # 給 AI 代理的導引
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這個檔案只做導引，不放專案事實與流程。
 
@@ -6,6 +7,7 @@
 |---|---|
 | 怎麼貢獻、怎麼建置與測試、改動要跑哪些測試 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 現在的行為與規格（按鍵、解碼、詞庫、模型、評測、發版） | [`docs/spec/`](docs/spec/) |
+| 知意切換失敗、跳回 ABC、只有部分 App 能打注音 | [實機排查與修復紀錄](ZhiyiBopomo.md#只有部分-app-能打注音) |
 
 本機的工作方式可以放在 `CLAUDE.local.md`，它不進版控（`.gitignore`）。
 

@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 use std::process::Command;
 
 fn run(args: &[&str]) -> String {
@@ -137,7 +138,10 @@ fn shipping_default_matches_its_rust_only_pins() {
             got += &run(&[&["--lm", &lm, "--profile", p][..], &set, &["--context", "--packs", "acg,it,meme,beauty", "--tinylm", &tl], colloquial].concat());
         }
     }
-    assert_eq!(got, golden("reading-decode-shipping.txt"));
+    let expected = golden("reading-decode-shipping.txt");
+    let rows = expected.strip_prefix("# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).\n")
+        .expect("keep the attribution line when regenerating the shipping pins");
+    assert_eq!(got, rows);
 }
 
 /// S2c acceptance 2, second half: the top1 file's columns hash to the summary lines' top1_sha256.

@@ -1,10 +1,11 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import CShanjie
 
 /// macOS key events to `ShanjieKey` (docs/spec/macos-shell.md §3). Only the physical key
 /// (`keyCode`) and `modifierFlags` are read, never `event.characters`, so the active keyboard
 /// layout and dead keys cannot change what the core receives.
-enum KeyMap {
+package enum KeyMap {
     // ShanjieKey.kind (docs/spec/c-abi.md §3.1).
     static let char: UInt32 = 1, space: UInt32 = 2, enter: UInt32 = 3, backspace: UInt32 = 4,
         delete: UInt32 = 5, esc: UInt32 = 6, left: UInt32 = 7, right: UInt32 = 8, up: UInt32 = 9,
@@ -28,7 +29,7 @@ enum KeyMap {
     ]
 
     /// The ANSI physical layout: virtual key code to the unshifted ASCII keycap.
-    static let ansi: [UInt16: Character] = [
+    package static let ansi: [UInt16: Character] = [
         0: "a", 11: "b", 8: "c", 2: "d", 14: "e", 3: "f", 5: "g", 4: "h", 34: "i", 38: "j",
         40: "k", 37: "l", 46: "m", 45: "n", 31: "o", 35: "p", 12: "q", 15: "r", 1: "s", 17: "t",
         32: "u", 9: "v", 13: "w", 7: "x", 16: "y", 6: "z",

@@ -1,4 +1,5 @@
 # Local entry point (docs/spec/release-and-ci.md §7), modeled on syrtis's Makefile. Run from the repo root.
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Build order matters: the Rust staticlib must exist before the Swift package links it.
 
 .PHONY: rust build test test-rust test-rust-mapped test-golden test-python test-swift test-swift-timing bundle installer selftest-bundled clean-bundle
@@ -22,8 +23,7 @@ build: rust
 	@$(call rebuild_if_header_stale,Debug)
 	swift build --package-path macos --force-resolved-versions
 
-# Everything, in the order it always ran. docs/spec/release-and-ci.md §7 says which part a change runs before a commit. CI runs cargo test, swift test
-# and only part of test-python, so any Python change runs test-python locally.
+# Run the full local test suite.
 test: test-rust test-python test-swift
 
 test-rust:
@@ -40,6 +40,7 @@ test-golden:
 # docs/spec/models.md §9.8: the Python tests use their own tw-clean tables, never the real one (not in the repo); off says so out loud.
 test-python: export SHANJIE_TW_CLEAN = off
 test-python:
+	python3 -m unittest tools/test_zhiyi_bopomo_terms.py tools/test_zhiyi_input_check.py
 	@if [ -z "$$SHANJIE_MOEDICT" ] || [ -z "$$SHANJIE_HETERO" ]; then echo "NOTE: SHANJIE_MOEDICT and SHANJIE_HETERO are not both set: the two real-CLI reading tests (test_build_acg_pack LiReading, test_build_quote_pack RealCli) will be skipped"; fi
 	python3 -m unittest tools/test_build_forms.py
 	# docs/spec/evaluation.md §3.5–§3.7: judge-v2 (the reference judge, the reviewed-pairs checker; without SHANJIE_MOEDICT the checker's real-dictionary tests are skipped with a NOTE).
@@ -68,8 +69,8 @@ test-python:
 	python3 -W ignore -m unittest tools/test_kn_cont.py tools/test_extra_overlay.py
 	python3 -W ignore -m unittest tools/test_evalstats.py
 	python3 -m unittest tools/test_bench.py
-	# docs/spec/release-and-ci.md §8: the parsers, the input check and the verdict of the latency workflow's script.
-	python3 scripts/ci/latency_gate.py --self-test
+	# Check the local latency benchmark parsers and input validation.
+	python3 scripts/bench/latency_gate.py --self-test
 	python3 -m unittest tools/test_std_exempt.py
 	python3 -W ignore -m unittest tools/test_kpi.py
 	python3 -m unittest tools/test_build_english_words.py
@@ -117,8 +118,35 @@ test-swift-timing: rust
 
 # build/$(DEV_APP_NAME) with the development bundle ID by default; build/$(APP_NAME) with
 # `make bundle BUNDLE_ID=com.nyanako.inputmethod.shanjie` (scripts/build-app.sh reads BUNDLE_ID and OUT_DIR from the
-# environment; make exports command-line variables to it). Both are sandboxed: build only, do not run them locally until CI
-# has shown that a build without a migration list moves no data (docs/spec/install-and-update.md §2.6).
+# environment; make exports command-line variables to it). Both are sandboxed: build only, do not run them locally until a sandbox test
+# has verified that a build without a migration list moves no data (docs/spec/install-and-update.md §2.6).
+.PHONY: zhiyi-bopomo zhiyi-bopomo-check zhiyi-bopomo-install
+ZHIYI_BOPOMO_ID := org.zhiyibopomo.inputmethod.zhiyi
+ZHIYI_APP_NAME := 知意注音.app
+ZHIYI_BOPOMO_APP := build/$(ZHIYI_APP_NAME)
+ZHIYI_INSTALL_COMMAND := build/安裝知意注音.command
+TRIAL_APP := build/知意注音試打.app
+
+zhiyi-bopomo:
+	$(MAKE) bundle BUNDLE_ID=$(ZHIYI_BOPOMO_ID) OUT_DIR=build
+	bash scripts/package-zhiyi-bopomo-trial.sh
+	install -m 755 scripts/install-ime.sh '$(ZHIYI_INSTALL_COMMAND)'
+
+zhiyi-bopomo-check: zhiyi-bopomo
+	swift scripts/zhiyi-registration.swift --self-test
+	python3 -m unittest tools/test_zhiyi_bopomo_terms.py tools/test_zhiyi_input_check.py
+	cargo test --release --locked -p core --lib software::tests
+	'$(TRIAL_APP)/Contents/MacOS/ZhiyiBopomoTrial' --selftest
+	EXPECTED_BUNDLE_ID=$(ZHIYI_BOPOMO_ID) scripts/check-app.sh '$(ZHIYI_BOPOMO_APP)'
+	scripts/test-install-ime.sh
+	cargo test --release --locked -p cli --test zhiyi_bopomo
+	@$(call relink_if_stale,Debug)
+	@$(call rebuild_if_header_stale,Debug)
+	swift test --package-path macos --force-resolved-versions --filter 'testZhiyiBopomo|testNoReadWhenGated|InstallCommandTests'
+
+zhiyi-bopomo-install: zhiyi-bopomo
+	'$(ZHIYI_INSTALL_COMMAND)'
+
 bundle: rust
 	@$(call relink_if_stale,Release)
 	@$(call rebuild_if_header_stale,Release)
@@ -138,10 +166,10 @@ installer:
 	SHANJIE_VERSION=$$V scripts/build-installer.sh build build/bopomola-$$V-macos.zip
 
 # The selftest from the configuration that ships: release, sandboxed, inside a .app, run from the bundle's own Resources. The
-# bundle ID is the one knob and is always a throwaway ID with no migration list (CI passes one per run); the shipping ID's
-# selftest runs only in CI, in scripts/test-sandbox-migration.sh and check-app.sh (docs/spec/install-and-update.md §10.2). Nothing is
+# bundle ID is the one knob and is always a throwaway ID with no migration list; the shipping ID's
+# selftest is reserved for isolated checks with scripts/test-sandbox-migration.sh and check-app.sh (docs/spec/install-and-update.md §10.2). Nothing is
 # installed or registered. The selftest itself writes no files or preferences, but its first run in the sandbox creates
-# ~/Library/Containers/<that ID> (docs/spec/macos-shell.md §6). Until CI has shown that a build without a migration list
+# ~/Library/Containers/<that ID> (docs/spec/macos-shell.md §6). Until a sandbox test has shown that a build without a migration list
 # moves no data, this is not run on a developer machine (docs/spec/install-and-update.md §2.6).
 SELFTEST_BUNDLE_ID ?= com.nyanako.inputmethod.shanjie.selftest
 # The folder the ID builds into, by the same rule as scripts/build-app.sh (the shipping ID, else the development name).
@@ -157,20 +185,20 @@ selftest-bundled: rust
 # next to them. Every OUT_DIR used here and in ci.yml: build, build/selftest, build/default, build/nomanifest. Touches
 # nothing else.
 CLEAN_DIRS := build build/selftest build/default build/nomanifest
-CLEAN_APPS := $(foreach d,$(CLEAN_DIRS),$(d)/$(APP_NAME) $(d)/$(DEV_APP_NAME) $(d)/$(LEGACY_APP_NAME)) build/$(INSTALLER_NAME)
+CLEAN_APPS := $(foreach d,$(CLEAN_DIRS),$(d)/$(APP_NAME) $(d)/$(DEV_APP_NAME) $(d)/$(LEGACY_APP_NAME) $(d)/$(ZHIYI_APP_NAME)) build/$(INSTALLER_NAME) $(TRIAL_APP)
 clean-bundle:
 	@for a in $(CLEAN_APPS); do \
 		echo "$(LSREGISTER) -u $$a"; $(LSREGISTER) -u "$$a" 2>/dev/null || true; \
 	done
 	rm -rf $(CLEAN_APPS) build/bopomola-*.zip build/shanjie-*.zip
-	rm -f $(foreach d,$(CLEAN_DIRS),$(d)/.entitlements-*.plist)
+	rm -f $(ZHIYI_INSTALL_COMMAND) $(foreach d,$(CLEAN_DIRS),$(d)/.entitlements-*.plist)
 
 # SwiftPM may not treat the Rust staticlib as an input. Measured 2026-10-03 with Swift 6.4: it
 # does relink when libcore.a changes, so this guard is a backstop for other toolchains; it costs
 # one stat. The tests link the archive too.
 define relink_if_stale
-	if [ target/release/libcore.a -nt $(SWIFT_OUT)/Products/$(1)/Shanjie ]; then \
-		rm -f $(SWIFT_OUT)/Products/$(1)/Shanjie; \
+	if [ target/release/libcore.a -nt $(SWIFT_OUT)/Products/$(1)/ZhiyiBopomo ]; then \
+		rm -f $(SWIFT_OUT)/Products/$(1)/ZhiyiBopomo; \
 		rm -rf $(SWIFT_OUT)/Products/$(1)/ShanjieKitTests.xctest; \
 	fi
 endef
@@ -180,11 +208,11 @@ endef
 # and the build products of every target that imports it. (A content change could not be
 # measured without editing core/; a timestamp-only touch triggers no recompile.)
 define rebuild_if_header_stale
-	if [ core/include/shanjie.h -nt $(SWIFT_OUT)/Products/$(1)/Shanjie ]; then \
+	if [ core/include/shanjie.h -nt $(SWIFT_OUT)/Products/$(1)/ZhiyiBopomo ]; then \
 		rm -rf $(SWIFT_OUT)/ModuleCache.noindex \
 			$(SWIFT_OUT)/Intermediates.noindex/SwiftExplicitPrecompiledModules \
 			$(SWIFT_OUT)/Intermediates.noindex/ExplicitPrecompiledModules \
-			$(SWIFT_OUT)/Intermediates.noindex/Shanjie.build/$(1) \
-			$(SWIFT_OUT)/Products/$(1)/Shanjie $(SWIFT_OUT)/Products/$(1)/ShanjieKitTests.xctest; \
+			$(SWIFT_OUT)/Intermediates.noindex/ZhiyiBopomo.build/$(1) \
+			$(SWIFT_OUT)/Products/$(1)/ZhiyiBopomo $(SWIFT_OUT)/Products/$(1)/ShanjieKitTests.xctest; \
 	fi
 endef

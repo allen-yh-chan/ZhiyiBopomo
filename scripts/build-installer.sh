@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Build 安裝善解輸入法.app (docs/spec/install-and-update.md §5.2, §7.1, §7.2): the installer executable,
 # Info.plist, localized names, the bundled install-ime.sh and the licenses. Never launches it.
 #
@@ -54,7 +55,7 @@ mkdir -p "$APP/Contents/MacOS" "$RES/zh-Hant.lproj" "$RES/en.lproj" "$RES/LICENS
 cp "$BIN" "$APP/Contents/MacOS/shanjie-installer"
 cp scripts/install-ime.sh "$RES/install-ime.sh"
 cp LICENSE "$RES/LICENSES/LICENSE"
-cp LICENSES/McBopomofo-MIT.txt LICENSES/data.md "$RES/LICENSES/"
+cp LICENSES/McBopomofo-MIT.txt LICENSES/data.md LICENSES/vscode-loc-MIT.txt ZHIYI-BOPOMO-NOTICE.txt "$RES/LICENSES/"
 scripts/compile-app-icon.sh "$RES"   # the app icon (docs/spec/macos-shell.md §1.4): Assets.car and AppIcon.icns
 
 printf '"CFBundleName" = "%s";\n"CFBundleDisplayName" = "%s";\n' 安裝善解輸入法 安裝善解輸入法 > "$RES/zh-Hant.lproj/InfoPlist.strings"

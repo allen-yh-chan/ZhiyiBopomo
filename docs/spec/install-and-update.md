@@ -1,4 +1,9 @@
 # 安裝與更新
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
+
+知意的建置會先移除輸出目錄內同名的舊 App，再產生 `知意注音.app`，避免把舊執行檔一起簽入。輸入法、試打版與安裝程式的 `Resources/LICENSES/` 都附上 `vscode-loc-MIT.txt` 和 `ZHIYI-BOPOMO-NOTICE.txt`。這項清理只作用於建置產物。
+
+知意的 [安裝指令](../../scripts/install-ime.sh) 和 [登錄檢查](../../scripts/zhiyi-registration.swift) 只辨認目前帳號 `~/Library/Input Methods/` 下的 `知意注音.app` 和 `Zhiyi Bopomo.app`。首次安裝預設中文檔名。已有一份就沿用原位置，兩份並存或遇到連結時停止。安裝時只接受現行識別碼或知意的舊識別碼 `org.contextzhuyin.inputmethod.zhiyi` 作為升級對象，輪替既有的 `.zhiyibopomo-previous` 備份前也核對其識別碼。修復登錄則要求現行識別碼、模式和有效簽章。一般更新不移動任何 App 的鍵盤快取。共用清單為 `STALE_PATH` 時保留所有清單，依[診斷結果表](../../ZhiyiBopomo.md#只有部分-app-能打注音)核對安裝位置與輸入方式。識別碼正確仍可能遇到[舊路徑殘留](../../ZhiyiBopomo.md#選單列沒有-a-或知)。
 
 這份寫的是現在的行為。
 
@@ -121,7 +126,7 @@ Sparkle 的程式碼位置、善解更新、安裝程式一律沒有 entitlement
 
 ## 3. 輸入法裡的更新檢查
 
-程式：`macos/Sources/Shanjie/Updater.swift`（接 Sparkle）、`macos/Sources/ShanjieKit/Updates.swift`（所有判斷，不依賴 Sparkle，單元測試走這裡）。
+程式：`macos/Sources/ZhiyiBopomo/Updater.swift`（接 Sparkle）、`macos/Sources/ShanjieKit/Updates.swift`（所有判斷，不依賴 Sparkle，單元測試走這裡）。
 
 ### 3.1 啟動條件
 
@@ -189,7 +194,7 @@ Sparkle 對不是主 bundle 的 host，用 host 的 bundle ID 開一個 user def
 
 ### 3.8 通知
 
-程式：判斷在 `Updates`（`shouldNotify`、`showsPermissionLine`，單元測試），接系統的是 `macos/Sources/Shanjie/UpdateNotifier.swift`。
+程式：判斷在 `Updates`（`shouldNotify`、`showsPermissionLine`，單元測試），接系統的是 `macos/Sources/ZhiyiBopomo/UpdateNotifier.swift`。
 
 - 層級：系統原生的通知（`UNUserNotificationCenter`），由輸入法程序發出；樣式、橫幅、通知中心、勿擾與專注模式都由系統決定。不自己畫提示視窗（打字時跳視窗會搶焦點，§3.2）；Sparkle 的溫和提醒只在善解更新裡，而它平常不在執行。不需要新的 entitlement（§2.3 仍是三個鍵）。
 - 何時發：背景檢查（`tick`）查到新版本，而且「有新版本時通知我」與「自動檢查更新」都開著。背景檢查一天最多一次（§3.2），所以同一版每天最多一則，直到更新或關掉開關。「立即檢查」與「更新到 X」查到新版本不發（使用者正看著關於頁）。`Updates` 在開始一次檢查時記下是不是背景檢查，`finished` 讀完就清掉。
@@ -275,7 +280,7 @@ host 是善解更新往上三層的 bundle（`<host>/Contents/Helpers/善解更�
 ### 5.1 產物
 
 - `安裝善解輸入法.app`：bundle ID `com.nyanako.shanjie.installer`（刻意不用輸入法 ID 當開頭，免得 LaunchServices 與模式 ID 的查詢混在一起）；一般 GUI App（沒有 `LSUIElement`）；`LSMinimumSystemVersion` 26.0；arm64；hardened runtime；**沒有 entitlements**；`CFBundleShortVersionString` 與 `CFBundleVersion` 都是建置時的 `SHANJIE_VERSION`。
-- 內容：`Contents/MacOS/shanjie-installer`；`Contents/Resources/bopomola-<版本>-macos.zip`（Release 的同名附件原檔，已簽章、公證、staple，逐位元組相同）；`install-ime.sh`（repo 的 `scripts/install-ime.sh` 原樣複製）；`LICENSES/`（`LICENSE`、`McBopomofo-MIT.txt`、`data.md`）；`Assets.car` 與 `AppIcon.icns`（和輸入法同一個圖示，Info.plist 的 `CFBundleIconName`、`CFBundleIconFile` 是 `AppIcon`）；`zh-Hant.lproj`、`en.lproj` 的顯示名稱。
+- 內容：`Contents/MacOS/shanjie-installer`；`Contents/Resources/bopomola-<版本>-macos.zip`（Release 的同名附件原檔，已簽章、公證、staple，逐位元組相同）；`install-ime.sh`（repo 的 `scripts/install-ime.sh` 原樣複製）；`LICENSES/`（`LICENSE`、`McBopomofo-MIT.txt`、`vscode-loc-MIT.txt`、`ZHIYI-BOPOMO-NOTICE.txt`、`data.md`）；`Assets.car` 與 `AppIcon.icns`（和輸入法同一個圖示，Info.plist 的 `CFBundleIconName`、`CFBundleIconFile` 是 `AppIcon`）；`zh-Hant.lproj`、`en.lproj` 的顯示名稱。
 - `Resources/` 裡**不放展開的 .app**：展開的輸入法放在那裡，可能被 LaunchServices 登記成同一個 bundle ID 的第二份，codesign 也只把它當資源。
 - 介面字串寫在程式裡（`L(zh, en)`），第一個偏好語言以 `zh-Hant`、`zh-TW`、`zh-HK`、`zh-MO` 開頭用繁體中文，否則英文。
 - Release 附件：`bopomola-<版本>-macos-installer.zip`（ASCII 檔名；解壓後是 `安裝善解輸入法.app`）與 `.sha256`。

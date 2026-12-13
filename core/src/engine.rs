@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S3a key engine (docs/spec/keys-and-composition.md §4.1): key events in, preedit / commit / candidates out.
 //! R2: no input text in errors or panics; types holding input text do not derive Debug.
 
@@ -9,13 +10,14 @@ use crate::predict::{
     Mode, Unit,
 };
 use crate::fuzzy::{FUZZY_ADJACENT, FUZZY_ALL, FUZZY_ONE_SYM};
-use crate::lm::{decode_segment_fuzzy, history, pool_order, rerank_pool, fuzzy_path, CappedLexicon, DecodedWord, Demote, End, Learn, Lm, Profile, RecurGrams, Scored, Scoring, Sinit, SinitLayer, WordBoost, WordBoostRow};
+use crate::lm::{decode_in_context, history, pool_order, rerank_pool, fuzzy_path, CappedLexicon, DecodedWord, Demote, End, Learn, Lm, Profile, RecurGrams, Scored, Scoring, Sinit, SinitLayer, WordBoost, WordBoostRow};
 use crate::trigram::TriMemo;
 use crate::digits::DigitTable;
 use crate::english_next::EnglishTable;
 use crate::mixed::MixedTable;
 mod auto_english;
 pub use auto_english::AutoEvent;
+pub use crate::context::ambiguous_restart;
 use crate::english_auto::{AutoTable, Params as AutoParams};
 mod digit_layer;
 #[cfg(feature = "pred-probe")]
@@ -69,6 +71,24 @@ fn text_of(path: &[DecodedWord]) -> String {
     path.iter().map(|w| w.0).collect()
 }
 
+/// A boosted word must remain a whole word at the same syllable offset.
+fn keeps_taught_words(path: &[DecodedWord], taught: &[(usize, &str)]) -> bool {
+    let mut at = 0;
+    let mut next = 0;
+    for word in path {
+        if let Some(&(offset, expected)) = taught.get(next) {
+            if at > offset || (at == offset && word.0 != expected) {
+                return false;
+            }
+            if at == offset {
+                next += 1;
+            }
+        }
+        at += word.3;
+    }
+    next == taught.len()
+}
+
 /// docs/spec/learning.md §7.3: makes sure the pool (`rerank_pool`'s indices into the unlifted n-best `best`, two paths at least) holds the best path that
 /// starts with a learned sentence-start character and has no fuzzy word, found in `lifted`, the n-best of the decode that lifts the learned
 /// characters (the lift only finds it; the path comes into `best` unlifted, with the score and the lps of the unlifted decode, `sinit_unlift`).
@@ -88,18 +108,43 @@ fn sinit_swap<'a>(best: &mut Vec<Scored<'a>>, lifted: &[Scored<'a>], pool: &mut 
 
 /// docs/spec/decoder.md §7 and docs/spec/semantic-rerank.md §3.1.1: what a job's stretch keeps of its pool `cands` (the decoder's order, after
 /// `sinit_swap`) with the n-gram scores `ng`: the manual mask with `cands[0]` (the decoder's first) as the base (`used`, the readings that path used, is
-/// asked for only when `manual` has words), each candidate's pool weight (`RecurGrams::pool_bonus`; all 0 without `recur`), and `lm::pool_order` of the
+/// asked for only when `manual` has words), each candidate's recurrence and optional IT evidence, and `lm::pool_order` of the
 /// three (empty: not reordered).
-fn pool_lists(cands: &[&str], ng: &[f64], used: impl FnOnce() -> Vec<String>, manual: &ManualSet, recur: Option<&RecurGrams>, mixed: Option<&str>) -> (Vec<bool>, Vec<f64>, Vec<usize>) {
+fn pool_lists(cands: &[&str], ng: &[f64], used: impl FnOnce() -> Vec<String>, manual: &ManualSet, recur: Option<&RecurGrams>, mixed: Option<&str>, software_context: Option<(&str, &Lexicon, bool)>) -> (Vec<bool>, Vec<f64>, Vec<usize>) {
     let mut masked = if manual.is_empty() { vec![false; cands.len()] } else { manual_mask(&used(), cands, manual) };
     // docs/spec/decoder.md §7: the Han part of a mixed word the decoder's first path took through the edge (it starts the stretch) is protected for this job
     // only, by the rule of `manual_mask`: a candidate that does not hold it there cannot be chosen.
     if let Some(han) = mixed {
         masked.iter_mut().zip(cands).for_each(|(m, c)| *m |= !c.starts_with(han));
     }
-    let bonus: Vec<f64> = cands.iter().map(|c| recur.map_or(0.0, |r| r.pool_bonus(c))).collect();
+    let mut bonus = pool_bonuses(cands, &masked, recur, software_context.map(|(text, lex, _)| (text, lex)));
+    if let Some(("", lex, true)) = software_context {
+        if let Some(i) = unique_whole_term(cands, &masked, lex) {
+            bonus[i] += 2.0;
+        }
+    }
     let order = pool_order(ng, &bonus, &masked).map_or_else(Vec::new, |(o, _)| o);
     (masked, bonus, order)
+}
+
+/// An isolated input may be a single lexicon term instead of a sequence of
+/// fragments. Give no extra evidence if two full spellings compete.
+fn unique_whole_term(cands: &[&str], masked: &[bool], lex: &Lexicon) -> Option<usize> {
+    if cands.len() < 2 || cands[0].chars().nth(1).is_none() || lex.has_word(cands[0]) {
+        return None;
+    }
+    let mut full = cands.iter().enumerate().skip(1).filter(|(_, word)| lex.has_word(word));
+    let (i, _) = full.next()?;
+    (full.next().is_none() && !masked[i]).then_some(i)
+}
+
+/// Shared by the interactive engine and the single-pass evaluator before ordering the pool.
+pub fn pool_bonuses(cands: &[&str], masked: &[bool], recur: Option<&RecurGrams>, software_context: Option<(&str, &Lexicon)>) -> Vec<f64> {
+    let mut bonus: Vec<f64> = cands.iter().map(|c| recur.map_or(0.0, |r| r.pool_bonus(c))).collect();
+    if let Some((before, lex)) = software_context.filter(|_| cands.len() > 1) {
+        crate::software::adjust(cands, &mut bonus, before, masked, |word| lex.has_word(word));
+    }
+    bonus
 }
 
 /// What the sentence-start single-character learning (SINIT, docs/spec/learning.md §7) did in the current decode, counted for the
@@ -143,6 +188,8 @@ struct Stretch {
     /// The shown text between the previous stretch of the job (or the composition's start) and this one: fixed words, and the
     /// n-gram text of stretches left out of the job.
     gap: String,
+    /// Score an ambiguous restart from its own clause. Other stretches still see the full history.
+    local_context: bool,
 }
 
 /// What the small model has to rerank after one change of the composition (docs/spec/semantic-rerank.md §6.1): only owned data and the model, never
@@ -215,7 +262,8 @@ impl RerankJob {
                 let masked: Vec<bool> = view.iter().map(|&i| s.masked.get(i).copied().unwrap_or(false)).collect();
                 let cands: Vec<&str> = view.iter().map(|&i| surfaces[i].as_str()).collect();
                 // The key of a boundary-format model depends on the longest candidate the rerank scores (docs/spec/semantic-rerank.md §5.2).
-                let key = self.model.key_for_len(&before, cands.iter().take(TOPK).map(|c| c.chars().count()).max().unwrap_or(0));
+                let context = if s.local_context { "" } else { &before };
+                let key = self.model.key_for_len(context, cands.iter().take(TOPK).map(|c| c.chars().count()).max().unwrap_or(0));
                 let learn = Learning { layer: s.layer, b: b.clone(), scale: self.eps_sinit };
                 let alpha = if self.colloquial.is_some() { colloquial::cell(self.level).0 } else { self.params.0 };
                 let picked = match &self.colloquial {
@@ -254,7 +302,7 @@ impl RerankJob {
         self.stretches.iter().map(|s| s.order.clone()).collect()
     }
 
-    /// Test hook: every stretch's context recurrence weight on the pool (`RecurGrams::pool_bonus`), in the candidates' order. Rust only, not in shanjie.h.
+    /// Test hook: every stretch's combined pool weights, in the candidates' order. Rust only, not in shanjie.h.
     pub fn pool_bonus(&self) -> Vec<Vec<f64>> {
         self.stretches.iter().map(|s| s.bonus.clone()).collect()
     }
@@ -991,7 +1039,7 @@ struct Cands {
     /// docs/spec/english-mixed.md §7.7: the last item is not a lexicon entry but the other reading of digit keys (the digits of a syllable
     /// that just closed, or the syllable of the last digit tokens). Judged by the item's index, never by a length field.
     dalt: Option<DigitAlt>,
-    /// docs/contracts/win-fix-e.md §3.1: locked starting syllable index for `key_scheme == 1` (`None` uses the legacy cursor-left range).
+    /// Starting syllable locked when the window opens. None uses the legacy cursor-left range.
     anchor_start: Option<usize>,
 }
 
@@ -1151,6 +1199,9 @@ pub struct Engine {
     cand_vertical: bool,
     /// Key scheme (`set_key_scheme`): 0 the rules of docs/spec/keys-and-composition.md §4.1 (default), 1 the `m` rows. A candidate window keeps the one it opened with (`Cands::ms`).
     key_scheme: u8,
+    /// In the Mac key scheme, open a correction at the beginning of the target word.
+    forward_selection: bool,
+    context_model: bool,
     /// Vertical 3-column expand (`set_vertical_expand`, default false): latched at window open (`Cands::win_expand`).
     vertical_expand: bool,
     /// Punctuation layout (`set_punct_layout`): 0 Apple Zhuyin's (default), 1 McBopomofo's.
@@ -1201,6 +1252,8 @@ pub struct Engine {
     /// Whether the rerank jobs get the pool weight of docs/spec/semantic-rerank.md §3.1.1 (default on, the App's behavior). Off only from
     /// `set_pool_recur`, an evaluation switch for `shanjie-replay --no-pool-recur`; not in shanjie.h.
     pool_recur_on: bool,
+    /// Apply software vocabulary evidence only with the optional IT pack.
+    software_terms: bool,
     /// `set_left_context` ran since the last `key()`: the key that comes next may start a composition with that text. Taken by every `key()`;
     /// a key on an empty composition without it clears the left text first (`key`).
     left_fresh: bool,
@@ -1883,6 +1936,7 @@ impl Engine {
         // The packs' text is not kept: the layer of `lex` knows what the cap and the colloquial word set need of its rows.
         let (lex, _) = load_lexicon_over(shared.map(|s| &*s.lex_core), data_dir, packs, None, true).map_err(|_| EngineError::LoadFailed)?;
         let mut e = Engine::with_lexicon(lex, layout);
+        e.software_terms = packs.is_some_and(|(dir, mask)| mask & PACK_IT != 0 && dir.join("it-add.tsv").is_file());
         crate::lap!("with_lexicon");
         // Required like the other data files, and every row must name an entry of the lexicon (docs/spec/decoder.md §2.4); `load_lm` reads it again to resolve it against the capped lexicon.
         let demote = std::fs::read_to_string(data_dir.join("demote.tsv")).map_err(|_| EngineError::LoadFailed)?;
@@ -2019,6 +2073,8 @@ impl Engine {
             predict_on: true,
             cand_vertical: false,
             key_scheme: 0,
+            forward_selection: false,
+            context_model: false,
             vertical_expand: false,
             punct_layout: 0,
             half_punct_mask: 0,
@@ -2040,6 +2096,7 @@ impl Engine {
             recur: RecurGrams::default(),
             recur_on: true,
             pool_recur_on: true,
+            software_terms: false,
             left_fresh: false,
             learning: false,
             learning_read: true,
@@ -2635,6 +2692,19 @@ impl Engine {
         }
     }
 
+    /// A single correction of the second character (反應 → 反映) would otherwise
+    /// have only one character of history and never be learned. Both words
+    /// must be real homophones typed in this composition, never host text.
+    fn corrected_pair(&self, start: usize, first: &str, old: &str, new: &str) -> Option<(Vec<String>, String, String)> {
+        if !self.forward_selection() || self.paused || start == 0 || !is_single(first) || !is_single(old) || !is_single(new) {
+            return None;
+        }
+        let reading = &self.syls[start - 1..=start];
+        let (chosen, previous) = (format!("{first}{new}"), format!("{first}{old}"));
+        (self.in_lexicon(reading, &chosen) && self.in_lexicon(reading, &previous))
+            .then(|| (reading.to_vec(), chosen, previous))
+    }
+
     /// docs/spec/learning.md §4.1: runs after the commit text is known, inside its own `catch_unwind`: whatever fails here
     /// only costs this learn. `display` is the decoded composition text, without the unfinished symbols that the
     /// commit itself may carry (docs/spec/keys-and-composition.md §4.1 rule 12a): the context keys are offsets into it.
@@ -2670,6 +2740,13 @@ impl Engine {
                     // Sentence-start key: at sentence start the key holds the reading of the syllable after the word; a
                     // prediction pick (`f.key` set) was made at the end of the composition, so it is `^>$`.
                     let next = if f.key.is_some() { None } else { self.syls.get(f.end).map(String::as_str) };
+                    if f.key.is_none() && f.end == f.start + 1 && f.start > 0 && !u(f.start - 1) && !u(f.end)
+                        && before.ends_with(&ctx) && !self.is_punct(f.start - 1)
+                    {
+                        if let Some((reading, chosen, displaced)) = self.corrected_pair(f.start, &ctx, pre, &f.word) {
+                            return vec![(crate::learn::next_key(next), reading, chosen, displaced, Vec::new())];
+                        }
+                    }
                     let ctx = record_key(ctx, next);
                     let sentence_start = f.key.is_none() && ctx.starts_with(NEXT_PREFIX);
                     if sentence_start && u(f.end) {
@@ -3044,6 +3121,23 @@ impl Engine {
         self.setting_changed();
         self.cand_vertical = on;
         self.handled()
+    }
+
+    /// Enable the on-device character model for future input.
+    pub fn set_context_model(&mut self, on: bool) {
+        self.setting_changed();
+        self.context_model = on;
+    }
+
+    /// Applies to the next candidate window. The current window keeps its original span.
+    pub fn set_forward_selection(&mut self, on: bool) {
+        self.setting_changed();
+        self.forward_selection = on;
+    }
+
+    /// Which side of the caret the next standard candidate window will use.
+    pub fn forward_selection(&self) -> bool {
+        self.forward_selection && self.key_scheme == 0
     }
 
     /// The key scheme (docs/spec/keys-and-composition.md §4.1, the `m` rows; default 0): 0 the rules as they are, 1 the Microsoft Zhuyin habits of the Windows text service. Any other value changes nothing
@@ -4261,7 +4355,7 @@ impl Engine {
             }
             let n = *n;
             // docs/spec/decoder.md §3.3 (the learned-boost exception): a word the learner boosted (lp above its best capped lp under its reading, the test of
-            // `boosted`) was scored by the decoder without the Kneser-Ney substitution; score it the same way here.
+            // `taught_words`) was scored by the decoder without the Kneser-Ney substitution; score it the same way here.
             // A word that matched a rule 10 record (`sinit`) is not one of those; its lp is its own entry's (docs/spec/learning.md §7.2, the pool is unlifted).
             let learned = !sinit && self.syls.get(at..at + n).and_then(|s| st.capped.best_lp_with(s, w, self.tone3)).is_some_and(|best| *lp > best);
             // A learned word is scored by P2 alone (no Kneser-Ney substitution, no table), as in the decoder.
@@ -5045,7 +5139,11 @@ impl Engine {
                 (cursor_utf16.saturating_sub(drun_utf16), drun_utf16)
             } else if !self.syls.is_empty() {
                 // 6. Decoded segment from `path` (LM) or `unigram_spans` (no LM)
-                let target = if self.cursor == 0 { 0 } else { (self.cursor - 1).min(self.syls.len() - 1) };
+                let target = if self.forward_selection() {
+                    self.forward_anchor()
+                } else {
+                    self.cursor.saturating_sub(1).min(self.syls.len() - 1)
+                };
                 let found = if self.lm.is_some() {
                     let mut pos = 0;
                     let mut hit = None;
@@ -5191,8 +5289,6 @@ impl Engine {
         let jobs = self.jobs_on();
         // docs/spec/decoder.md §7: the manual mask needs the readings of the first path only when the lexicon has `manual` words.
         let manual = self.lex.manual().clone();
-        // docs/spec/semantic-rerank.md §3.1.1: the pool weight needs the decoder's term too.
-        let pool_recur = self.recur_on && self.pool_recur_on;
         let mut stretches = Vec::new();
         // docs/spec/decoder.md §6.6: the position table over the whole composition, sliced per stretch.
         let t3 = self.t3();
@@ -5233,6 +5329,12 @@ impl Engine {
                     _ => End::Eos,
                 };
                 let before = format!("{}{out}{}", self.left, if after_run { self.run.as_str() } else { "" });
+                // A repeated spelling is evidence only until the new clause can disambiguate it.
+                // Apply the same context to both beam passes, the pool and the small model.
+                let local_context = !after_run && ambiguous_restart(
+                    &self.lex, &self.left_full, &out, &self.syls[start..stop],
+                );
+                let recur = (self.recur_on && !local_context).then_some(&self.recur);
                 let run_next = before_run.then(|| format!("{PUNCT_PREFIX}{}", self.run));
                 let after = run_next.as_deref().or(self.syls.get(stop).map(String::as_str));
                 // docs/spec/learning.md §7.2 and §7.3: with a job the pool, its n-gram scores, the anchor and the display before the rerank are the decode that
@@ -5245,11 +5347,16 @@ impl Engine {
                 // docs/spec/decoder.md §4.7: the mixed words that may start this stretch (none behind an open run: it is no token yet).
                 let edges = table.as_deref().filter(|_| !after_run && start == from).map_or_else(Vec::new, |t| self.mixed_edges(t, &st.capped, start, stop));
                 let mixed = (!edges.is_empty()).then_some((edges.as_slice(), self.mixed_bonus));
+                let domain_text = (self.context_model && mixed.is_none()).then(|| {
+                    let left = if self.left_full.is_empty() { &self.left } else { &self.left_full };
+                    format!("{left}{out}{}", if after_run { self.run.as_str() } else { "" })
+                });
+                let domain = domain_text.as_deref();
                 let mut best = {
                     crate::ph!(DECODE);
-                    decode_segment_fuzzy(
+                    decode_in_context(
                         &st.capped, &self.syls[start..stop], &st.lm, cfg, prev, end, BEAM_S1, learn.as_ref(), self.demote, fuzzy,
-                        crate::fuzzy::DELTA_SOUND, self.recur_on.then_some(&self.recur), tone3, mixed,
+                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain,
                     )
                     .map_err(|_| EngineError::Internal)?
                 };
@@ -5259,18 +5366,20 @@ impl Engine {
                 self.fuzzy_skips += usize::from(eligible && pool.is_none());
                 // A pool of fewer than 2 paths has nothing to choose among: no job, and not the guard's doing, so it is not counted.
                 let pool = pool.filter(|p| p.len() >= 2);
-                let guarded = pool.is_some() && self.learn_guard && self.boosted(st, start, &best[0].1, &t3);
-                self.guard_skips += usize::from(guarded);
-                let pool = pool.filter(|_| !guarded);
+                let taught = if pool.is_some() && self.learn_guard && self.learning_read && !self.learner.is_empty() {
+                    self.taught_words(st, start, &best[0].1, &t3)
+                } else {
+                    Vec::new()
+                };
+                let mut pool = pool.filter(|_| taught.is_empty() || self.forward_selection());
                 // docs/spec/learning.md §7.3 and §7.4: the learned sentence-start characters of the stretch, and the pool with a learned path in it.
-                let mut pool = pool;
                 let (sinit_layer, sinit_chars) = if pool.is_some() { self.sinit_chars(start, stop, &before, after, today) } else { (SinitLayer::Coarse, Vec::new()) };
                 if let (Some(pool), Some(ln), false) = (pool.as_mut(), learn.as_ref(), sinit_chars.is_empty()) {
                     self.sinit.stretches += 1;
                     let lift = Learn { sinit: Sinit::Lift, ..*ln };
-                    let lifted = decode_segment_fuzzy(
+                    let lifted = decode_in_context(
                         &st.capped, &self.syls[start..stop], &st.lm, cfg, prev, end, BEAM_S1, Some(&lift), self.demote, fuzzy,
-                        crate::fuzzy::DELTA_SOUND, self.recur_on.then_some(&self.recur), tone3, mixed,
+                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain,
                     )
                     .map_err(|_| EngineError::Internal)?;
                     match sinit_swap(&mut best, &lifted, pool, &sinit_chars) {
@@ -5278,6 +5387,15 @@ impl Engine {
                         Swap::In => self.sinit.swaps += 1,
                         Swap::Kept => {}
                     }
+                }
+                if !taught.is_empty() {
+                    // Filter after the sentence-start swap so even a replacement path
+                    // has to respect every learned choice. Path zero always matches.
+                    if let Some(paths) = &mut pool {
+                        paths.retain(|&i| keeps_taught_words(&best[i].1, &taught));
+                    }
+                    pool = pool.filter(|paths| paths.len() >= 2);
+                    self.guard_skips += usize::from(pool.is_none());
                 }
                 let in_job = pool.is_some();
                 // docs/spec/english-mixed.md §4.4: the token before a path that takes the mixed word shows the table's writing of the English part (the same
@@ -5305,7 +5423,13 @@ impl Engine {
                     let cands: Vec<&str> = texts.iter().map(String::as_str).collect();
                     let ng: Vec<f64> = top.iter().map(|(score, _)| *score).collect();
                     let used = || self.lex.path_readings_with_fuzzy(&self.syls[start..stop], best[0].1.iter().map(|w| (w.0, w.3)), &t3[start..stop], fuzzy);
-                    let (masked, bonus, order) = pool_lists(&cands, &ng, used, &manual, pool_recur.then_some(&self.recur), taken.map(|t| t.0));
+                    // A mixed edge already scores the preceding Latin token and the
+                    // competing Chinese continuation as one unit. Do not score it twice.
+                    let software = (self.software_terms && sinit_chars.is_empty() && mixed.is_none()).then_some((
+                        if start == 0 { self.left_full.as_str() } else { out.as_str() }, &*self.lex, self.context_model
+                    ));
+                    let (masked, bonus, order) = pool_lists(&cands, &ng, used, &manual,
+                        recur.filter(|_| self.pool_recur_on), taken.map(|t| t.0), software);
                     stretches.push(Stretch {
                         at: path.len(),
                         paths: top.iter().map(|(_, ws)| ws.iter().map(|&(w, lp, delta, l, _, sinit, mixed)| (w.to_string(), lp, delta, l, sinit.is_some(), mixed)).collect()).collect(),
@@ -5316,6 +5440,7 @@ impl Engine {
                         b: top.iter().map(|(_, ws)| sinit_b(ws, &sinit_chars)).collect(),
                         layer: sinit_layer,
                         gap: gap_text,
+                        local_context,
                     });
                 }
                 for (w, lp, delta, l, _, sinit, mixed) in &best[0].1 {
@@ -5373,7 +5498,7 @@ impl Engine {
         };
         if stop - start >= 3 {
             let syl = |i: usize| self.syls.get(start + i).map(String::as_str);
-            // The third syllable is the stretch's, or `after` when the stretch ends there: the decoder reads the same one (`decode_segment_fuzzy`).
+            // The third syllable is the stretch's, or `after` when the stretch ends there: the decoder reads the same one (`decode_in_context`).
             let third = if start + 3 < stop { syl(3) } else { after };
             for (layer, key) in [(SinitLayer::Fine, fine_key(syl(1), syl(2), third)), (SinitLayer::Mid, mid_key(syl(1), syl(2)))] {
                 let chars = key.map(|k| chars_of(&k)).unwrap_or_default();
@@ -5386,29 +5511,26 @@ impl Engine {
         (SinitLayer::Coarse, chars_of(&record_key(SENTINEL.to_string(), next)))
     }
 
-    /// docs/spec/semantic-rerank.md §6.1, the learning guard: whether a word of a stretch's first path (the stretch starts at syllable `from`)
-    /// was scored with a learned boost, i.e. with an lp above the best capped lp of that word under its reading (the decoder
-    /// raises lp only that way). Such a stretch is not reranked, so a choice the user taught is never undone by the model.
+    /// The first path's learned words and relative syllable offsets. A learned
+    /// boost raises lp above the word's best capped lp under its reading.
     /// A rule 10 record (SINIT, docs/spec/learning.md §7.2) is no boost here: with a job the stretch is decoded with `Sinit::Off`, so
     /// the first path is the n-gram's without it and its rule 10 character has the lp of its own entry; the learned candidate comes into the pool
     /// from the lifted decode and the learning term in the fused score. The records of the other rules boost as ever and keep the guard.
     /// A word read through the sandhi source (docs/spec/decoder.md §6.6; `t3` is the composition's position table) is compared under the lexicon reading it was
     /// found under, so it is boosted only when learning lifted it there.
-    fn boosted(&self, st: &LmState, from: usize, words: &[DecodedWord], t3: &[crate::tone3::Pos]) -> bool {
-        if !self.learning_read || self.learner.is_empty() {
-            return false;
-        }
+    fn taught_words<'a>(&self, st: &LmState, from: usize, words: &[DecodedWord<'a>], t3: &[crate::tone3::Pos]) -> Vec<(usize, &'a str)> {
         let mut at = from;
-        words.iter().any(|&(w, lp, _, n, _, sinit, mixed)| {
+        words.iter().filter_map(|&(w, lp, _, n, _, sinit, mixed)| {
+            let offset = at - from;
             let span = self.syls.get(at..at + n);
             at += n;
             // The Han part of a mixed word (docs/spec/decoder.md §4.7) is the table's, not a taught boost: its lp is the edge's score.
             if mixed {
-                return false;
+                return None;
             }
             // A word that matched a rule 10 record (the marker) is not a taught boost, whatever lp it carries: the model may choose against it.
             if sinit.is_some() {
-                return false;
+                return None;
             }
             // A span that does not fit cannot happen (one character per syllable); counted as boosted, the safe side.
             // A word read through an adjacent-key syllable (fuzzy input) is not an entry of the typed reading either, but nothing taught
@@ -5420,8 +5542,8 @@ impl Engine {
             span.is_none_or(|s| {
                 let s = sandhi(s).unwrap_or_else(|| s.to_vec());
                 !s.iter().any(|x| !self.lex.has_syllable(x)) && st.capped.best_lp_with(&s, w, self.tone3).is_none_or(|best| lp > best)
-            })
-        })
+            }).then_some((offset, w))
+        }).collect()
     }
 
     fn handled(&self) -> Result<Output, EngineError> {
@@ -5903,9 +6025,12 @@ impl Engine {
             return self.passthrough(String::new()); // 22
         }
         let n = self.syls.len();
+        let forward = self.forward_selection && !ms;
         match k.kind {
             // docs/spec/english-mixed.md §5.4 (English mixing on): Space right after an English token or a space unit types a space.
-            KeyKind::Space if self.cursor > 0 && self.breaks_with_space(self.cursor - 1) => {
+            // In front of a Chinese syllable a forward correction takes precedence.
+            KeyKind::Space if self.cursor > 0 && self.breaks_with_space(self.cursor - 1)
+                && !(forward && self.cursor < n && !self.is_punct(self.cursor)) => {
                 self.pred_dirty = true; // docs/spec/english-mixed.md §8: the row behind English reaches the space unit (empty without the table, as before)
                 return self.insert_token(format!("{PUNCT_PREFIX} "), Some(" ".to_string()), None);
             }
@@ -5913,10 +6038,12 @@ impl Engine {
             KeyKind::Space if ms => return self.insert_punct(' '),
             // In front of one (cursor 0) Space opens nothing: the writings list opens with Down only.
             KeyKind::Space if self.cursor == 0 && self.breaks_with_space(0) => self.nothing(old),
-            // Key scheme 1, rule 15d: Down opens the window anchored by cursor (`ms_down_anchor`) with the item shown over its span first.
-            KeyKind::Down if ms => {
-                self.open_candidates_with_anchor(Vec::new(), self.ms_down_anchor(), None);
-                self.shown_first();
+            // A prediction can cover text to the left. Never prepend it to a forward correction.
+            KeyKind::Space | KeyKind::Down if forward || ms => {
+                self.open_candidates_with_anchor(Vec::new(), Some(self.forward_anchor()), None);
+                if ms {
+                    self.shown_first();
+                }
             }
             KeyKind::Space | KeyKind::Down => self.open_candidates_with_anchor(old, None, None),
             // Key scheme 1, rule 16u: Up swaps the character before the cursor.
@@ -6582,10 +6709,10 @@ impl Engine {
     }
 
     /// docs/spec/keys-and-composition.md §6.1 candidate range: readings ending at the cursor (or starting at 0 when the cursor is 0)
-    /// when `anchor_start` is `None`, or starting at `start` rightward when `anchor_start` is `Some(start)` (`key_scheme == 1`).
+    /// when `anchor_start` is `None`, or starting at `start` rightward when `anchor_start` is `Some(start)`.
     /// Punctuation bounds the run; an empty run lists nothing, so space and down are ignored.
     ///
-    /// docs/spec/prediction.md §5: `rows` is the prediction row shown before this key; the lexicon window lists its items first.
+    /// docs/spec/prediction.md §5: `rows` contains only the predictions eligible for this window. It can be empty even when the row was visible.
     fn open_candidates_with_anchor(&mut self, rows: Vec<Pred>, anchor_start: Option<usize>, max_l_cap: Option<usize>) {
         let a = self.cursor;
         let avail = self.avail_for(anchor_start);
@@ -6671,14 +6798,9 @@ impl Engine {
         self.open_with_rows_for(rows, anchor_start, max_l_cap);
     }
 
-    fn ms_down_anchor(&self) -> Option<usize> {
-        if self.syls.is_empty() {
-            None
-        } else if self.cursor < self.syls.len() {
-            Some(self.cursor)
-        } else {
-            Some(self.syls.len() - 1)
-        }
+    /// For a nonempty composition, use the unit after the caret, falling back to the last unit at End.
+    fn forward_anchor(&self) -> usize {
+        self.cursor.min(self.syls.len() - 1)
     }
 
     /// The length of the run of syllables that touches the cursor and holds no punctuation (docs/spec/keys-and-composition.md §6.1).
@@ -7635,7 +7757,7 @@ mod pool_recur_tests {
     }
     #[allow(clippy::too_many_arguments)]
     fn stretch(texts: &[&str], ng: &[f64], b: &[f64], layer: SinitLayer, used: &[&str], manual: &ManualSet, g: Option<&RecurGrams>) -> Stretch {
-        let (masked, bonus, order) = pool_lists(texts, ng, || used.iter().map(|s| s.to_string()).collect(), manual, g, None);
+        let (masked, bonus, order) = pool_lists(texts, ng, || used.iter().map(|s| s.to_string()).collect(), manual, g, None, None);
         Stretch {
             at: 0,
             paths: texts.iter().map(|t| vec![(t.to_string(), 0.0, 0.0, t.chars().count(), false, false)]).collect(),
@@ -7646,6 +7768,7 @@ mod pool_recur_tests {
             b: b.to_vec(),
             layer,
             gap: String::new(),
+            local_context: false,
         }
     }
     /// docs/spec/decoder.md §7: the Han part of a mixed word the decoder's first path took protects itself for the one job: the candidates that do not
@@ -7653,8 +7776,8 @@ mod pool_recur_tests {
     #[test]
     fn the_mixed_word_masks_for_its_job_only() {
         let (cands, ng, manual) = (["恤是", "敘事", "續恤", "恤事"], [0.0, -1.0, -2.0, -3.0], ManualSet::default());
-        assert_eq!(pool_lists(&cands, &ng, Vec::new, &manual, None, Some("恤")).0, [false, true, true, false]);
-        assert_eq!(pool_lists(&cands, &ng, Vec::new, &manual, None, None).0, [false; 4]);
+        assert_eq!(pool_lists(&cands, &ng, Vec::new, &manual, None, Some("恤"), None).0, [false, true, true, false]);
+        assert_eq!(pool_lists(&cands, &ng, Vec::new, &manual, None, None, None).0, [false; 4]);
     }
     fn job(s: Stretch, params: (f64, f64, f64)) -> RerankJob {
         RerankJob { generation: 1, model: toy(), params, colloquial: None, level: RerankLevel::Standard, eps_sinit: 1.0, left: String::new(), stretches: vec![s] }
@@ -7828,8 +7951,8 @@ mod pool_recur_tests {
                 (generation, model, params, colloquial, level, eps_sinit, left, stretches);
         }
         fn stretch_fields(s: Stretch) {
-            let Stretch { at, paths, ng, bonus, order, masked, b, layer, gap } = s;
-            let _: (usize, Vec<Vec<JobWord>>, Vec<f64>, Vec<f64>, Vec<usize>, Vec<bool>, Vec<f64>, SinitLayer, String) = (at, paths, ng, bonus, order, masked, b, layer, gap);
+            let Stretch { at, paths, ng, bonus, order, masked, b, layer, gap, local_context } = s;
+            let _: (usize, Vec<Vec<JobWord>>, Vec<f64>, Vec<f64>, Vec<usize>, Vec<bool>, Vec<f64>, SinitLayer, String, bool) = (at, paths, ng, bonus, order, masked, b, layer, gap, local_context);
         }
         let _ = (job_fields, stretch_fields);
     }

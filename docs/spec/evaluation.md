@@ -1,4 +1,5 @@
 # 評測與基準（現況規格）
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 
@@ -269,7 +270,7 @@ shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--
 ### 4.2 引擎的設定（照 App）
 
 - 建立順序與預設值照 App 的建引擎流程：帶詞包建引擎（`acg`、`it`、`meme` 與 `beauty`，App 的預設）、`load_lm`（bigram，連帶的 classes／KN／trigram 照 `load_lm` 的規則）、`load_tinylm`、`load_colloquial`（口語表）、降權開、語意校正開、強度 standard、`set_profile`。
-- **和 App 的已知差異**（寫進設定標記）：預測列關（`set_prediction(false)`）、英文混打關（`set_english(false)`）、縮寫關。App 預設前兩者都開；開著時 Space 開的候選窗會把預測列的項目排在前面、有的項目不是以游標為結尾的範圍，英文也可能搶走 Space，改選的鍵數就無法照 4.5 定義。兩者都不影響 n-gram 與語意校正的選字。候選窗為橫式，一頁 9 項（`PAGE_SIZE`）。
+- **和 App 的已知差異**（寫進設定標記）：預測列關（`set_prediction(false)`）、英文混打關（`set_english(false)`）、縮寫關。App 預設開啟預測和英文混打。傳統選字開一般詞庫清單時，預測項可能改變候選位置。英文混打也可能把 Space 當成輸入。為了按 §4.5 計算改選鍵數，評測預設關閉這兩項。候選窗是否帶入預測項依 [prediction.md](prediction.md) §5。兩者都不影響 n-gram 與語意校正的選字。候選窗為橫式，一頁 9 項（`PAGE_SIZE`）。
 - 口語表：小模型開著且 `data/lm/colloquial.sjlm` 存在時預設載入（`--no-tinylm` 時不載）；`--colloquial FILE` 改載另一份，`--no-colloquial` 不載（對照用；兩者併用是錯誤）。載入後 `models:` 行多一欄 `colloquial.sjlm:<8 碼>`、設定標記多 `+colloq:<8 碼>`。口語項是否真的用到由核心照條件判斷（聊天、配對的小模型、表已載入）。
 - 讀音項：引擎的 n-gram 解碼器帶讀音項（`Engine::load_lm` 建表），所有設定都生效；`--no-reading-decode`（研究用，`Engine::set_reading_decode(false)`）把它關掉。設定標記每次都以 `+rd+rx:<std-exempt.tsv 的 SHA-256 前 8 碼>+rm+rn` 結尾（`+rm`：讀音質量規則，`+rn`：音節歸零，decoder.md §5）（取自引擎真的載入的那張表，`Engine::reading_tag`），加 `--no-reading-decode` 就沒有這四個標記。
 - 指定詞加分：引擎建立時讀 `data/lexicon/word-boost.tsv` 與遮罩內詞包的加分表 `data/packs/<詞包>-boost.tsv`（`docs/spec/decoder.md` §4.8），解碼器預設帶這一項，所有設定都生效；`--no-word-boost`（評測專用，`Engine::set_word_boost(false, …)`）把它關掉，`--word-boost V`（評測專用，V > 0）換掉 `WORD_BOOST`。設定標記在讀音項標記之後、`+t3c` 之前有 `+wb:<那個檔 SHA-256 的前 8 碼>`，載入了詞包加分表時其後依詞包位元順序每張一段 `+pb:<詞包>:<8 碼>`（取自引擎真的載入的表，`Engine::word_boost_tag`），值不等於預設時再接 `:bV`（在第一段後面），加 `--no-word-boost` 就沒有。含標點的列（`shanjie-eval` 不收）在這裡量。
@@ -296,6 +297,10 @@ shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--
 
 ### 4.5 改選模擬 `--correct`
 
+知意的 `--context-model` 在逐鍵回放時啟用[語境模型](decoder.md#461-知意的語境模型)，摘要加上 `+context-model`。選字方向另由 `--from-start` 控制。評測腳本同時啟用兩者，對照組只開字首選字，見[擴充評測](../../eval/zhiyi-bopomo/README.md)。
+
+知意的 `--from-start` 使用字首選字，摘要標記為 `+from-start`。第一個不同的字在 i 時，從 j = i 開始往左找仍可涵蓋 i 的詞首。候選長度為 l 時，正解比對範圍為 `[j, j + l)`，選完游標移到 j + l。未給這個參數時使用下列詞尾選字規則。兩者共用改選次數上限、逐鍵成本和可修正性檢查。可用 `python3 tools/zhiyi_bopomo_bench.py --audit` 重現[知意回放及學習測試](../../eval/zhiyi-bopomo/README.md)。
+
 - 比對用寬鬆對照（`--strict` 時逐字）。顯示的文字與正解字數不同、或和組字區的音節數不同時不改選（一個音節對一個字才知道一次改選的範圍），記成改不了。打字中途已送出的部分不能再改，只改還在組字區的部分（和正解對應的那一段）；中途送出的字數和已完成音節數對不上時整列不改選。
 - 每一輪：找第一個不同的字的位置 i；從游標位置 j = i+1 往右（到 i 加引擎最長詞長 `max_window_len` 為止，再往右的候選窗不可能蓋住 i）找第一個「候選窗裡有一項，它的範圍蓋住 i、文字等於正解同一段」的 j（候選窗列出以游標為結尾的各種長度）。掃描時的鍵（移游標、開窗、翻頁、Esc 關窗）不計入 `actual`。
 - 找到就照最少鍵的走法選它：游標移到 j（Left／Right 每鍵一個音節，Home／End 比較少時用它們：`min(|Δ|, 1 + j, 1 + (n − j))`）、Space 開窗、Space 翻到那一頁、按那一項在頁內的數字鍵（數字鍵直接選定，不必再按 Enter）。選字不移動游標；之後的改選會蓋掉它重疊到的凍結詞，所以凍結不會擋住後面的修正。
@@ -312,7 +317,7 @@ shanjie-replay (--rows FILE | --dev N) [--profile chat|formal] [--no-tinylm] [--
 - `--rowstats FILE`：第一次顯示的逐列統計，格式同 2.1，可直接給 `tools/evalstats.py compare`。
 - `--keys FILE`：每列一行 `列號\tideal\tactual\tpicks\tfinal_ok\trewrites`。
 - `--key-times FILE`（量延遲用，只有數字）：每列先一行 `c\t<微秒>`（那一列 `set_left_context` 的時間），接著每個 `Engine::key()` 呼叫一行 `k\t<微秒>`（逐鍵打字、`--correct` 的改選與 Enter 的呼叫；語意校正工作的執行不算在內）；列照檔案順序、沒有列號，檔案只有 `c`、`k`、數字、tab 與換行。可以和其他旗標併用（`--rerank each|final`、`--correct`、`--learn`、`--no-recur`、`--no-tinylm` 等），不改摘要行與其他輸出；和 `--rows`、`--learn-file` 是同一個檔時照其他輸出檔的規則拒絕。比較開、關前文重現項的每鍵延遲就是同一個 commit 加與不加 `--no-recur` 各跑幾輪。
-- `--pred`（量預測列的延遲用）：開預測列，每一鍵之後同步重算，和 App 現在的行為一樣（`Engine::set_prediction(true)`）；設定標記的 `+nopred` 換成 `+pred`。預測列是被動的，不改第一次顯示，所以不帶 `--correct`、`--learn` 時，摘要行除了標記，其他欄位和不帶旗標時相同（`pred_option_changes_only_the_tag` 驗這一點）。帶 `--correct` 時不一定相同：開預測列時候選窗把預測列的項目排在最前面（`docs/spec/prediction.md` §5），改選要找的位置、翻頁次數與之後的學習都可能不同。不帶旗標時預測列關著，輸出（含設定標記）逐位元組不變。延遲關卡（`scripts/ci/latency_gate.py`）目前不帶這個旗標，也不對它設門檻；它的用途是讓預測列的改動有一個帶 `--pred` 的基準 commit 可以比。預測列各呼叫點的時間另由探針量（`pred-probe` feature，見 `CONTRIBUTING.md`）。
+- `--pred`（量預測列的延遲用）：開預測列，每一鍵之後同步重算，和 App 現在的行為一樣（`Engine::set_prediction(true)`）；設定標記的 `+nopred` 換成 `+pred`。預測列是被動的，不改第一次顯示，所以不帶 `--correct`、`--learn` 時，摘要行除了標記，其他欄位和不帶旗標時相同（`pred_option_changes_only_the_tag` 驗這一點）。搭配 `--correct` 時，若候選窗依 [prediction.md](prediction.md) §5 帶入預測項，改選位置、翻頁次數與後續學習都可能改變。使用 `--from-start` 且音節已完成時，開窗不帶入預測項。不帶旗標時預測列關著，輸出（含設定標記）逐位元組不變。延遲關卡（`scripts/ci/latency_gate.py`）目前不帶這個旗標，也不對它設門檻；它的用途是讓預測列的改動有一個帶 `--pred` 的基準 commit 可以比。預測列各呼叫點的時間另由探針量（`pred-probe` feature，見 `CONTRIBUTING.md`）。
   - 量每鍵時間花在哪一段：`cargo build --release -p cli --bins --features cli/phase-timing`（`core` 的 feature `phase-timing`，只在量測建置才有，出貨與 CI 的建置沒有）。重播結束時 stderr 多印兩行 `phase class=other|decoded keys=… key_ms=… dispatch_ms=… refresh_lm_ms=… decode_ms=… sources_ms=… pool_ms=… job_ms=… cap_ms=… pred_ms=…`：`decoded` 是那一鍵跑了解碼（完成一個音節或改了組字區）的鍵、`other` 是其餘的鍵，各段是整趟的總毫秒（`decode` 含 `sources`）；摘要行與其他輸出不變。`core/examples/pack_switch_bench.rs` 的 `phases` 同一個 feature 下每輪多印 `laps new_with_packs …`、`laps load_lm …`、`laps new_shared …`（啟動與共用部分建引擎各段的毫秒；有 `predidx-core.sjpi` 時 `load_lm` 多出 `predidx_map`（含封頂主詞庫）、`predidx_hash`、`predidx_rd`、`predidx_ents`、`predidx_validate`（前綴表檢查））。比兩個 commit 時，同一份量測補丁套在兩邊。
 - `--pred-async-now`、`--pred-async-drop`（驗收預測列的背景算法用，`docs/spec/prediction.md` §12；只有帶 `--pred` 時有效，不帶就拒絕，兩個也不能一起帶）：打開 `Engine::set_pred_async`，引擎在 `key`、`apply_rerank` 規劃預測列而不在呼叫裡算。`now`：每個可能產生工作的呼叫（`key`、`apply_rerank`）之後、做任何記錄（送出的字、`--key-times`、改選的判斷）之前，立刻 `take_pred_job` → `run` → `apply_pred_job`，把套用回來的列放進那次呼叫的輸出（候選、選取、總數、直排值，和 `Engine::key` 自己放的一樣），等於背景工作永遠來得及；`drop`：工作取走後丟掉、從不套用，等於背景工作永遠來不及，只剩讀列的按鍵自己同步補算。`--key-times` 量的仍是 `Engine::key` 呼叫本身，不含取工作、算與套用。兩者只改設定標記（`+pred` 換成 `+pred+async:now` 或 `+pred+async:drop`，`--pred` 本身的標記不變）；`--rowstats` 要和只帶 `--pred` 時逐位元組相同，這是驗收項目（`cli/tests/replay.rs` 的 `pred_async_options_change_only_the_tag_and_need_pred` 驗標記與拒絕的情形）。這支重播的按鍵串幾乎不讀預測列（改選用數字鍵、不用 Tab），所以 `drop` 的結果主要證明補算沒有改掉任何東西，讀列事件的逐項比對由探針做（`CONTRIBUTING.md`）。
 - `--firsts FILE`（只給一致性比對用）：每列一行第一次顯示的文字。檔案可能含文字，只用在公開集合（dev302、打字測驗、錯字回報），檔案不進 repo；與 `--learn-file` 併用一律拒絕（第一次顯示可能含學習檔裡的詞）。
