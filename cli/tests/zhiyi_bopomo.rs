@@ -20,6 +20,7 @@ fn engine(profile: Profile, learning: bool) -> (Slot, Engine) {
     )
     .unwrap();
     engine.set_forward_selection(true);
+    engine.load_context_corpus(&root.join("data/zhiyi-corpus.txt"), None).unwrap();
     engine.set_context_model(true);
     (guard, engine)
 }

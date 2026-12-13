@@ -741,6 +741,29 @@ pub unsafe extern "C" fn shanjie_engine_set_candidate_vertical(
     rc
 }
 
+/// Load external UTF-8 context data before activating the engine.
+///
+/// # Safety
+/// A live exclusive engine and NUL-terminated paths. The extension directory may be NULL.
+#[no_mangle]
+pub unsafe extern "C" fn shanjie_engine_load_context_corpus(engine: *mut ShanjieEngine, base: *const c_char, dir: *const c_char) -> i32 {
+    guard(|| {
+        if engine.is_null() || base.is_null() { return SHANJIE_ERR_NULL; }
+        // SAFETY: paths are NUL terminated by the caller.
+        let Ok(base) = unsafe { CStr::from_ptr(base) }.to_str() else { return SHANJIE_ERR_INVALID };
+        let dir = if dir.is_null() { None } else {
+            // SAFETY: checked non-null above.
+            let Ok(path) = unsafe { CStr::from_ptr(dir) }.to_str() else { return SHANJIE_ERR_INVALID };
+            Some(Path::new(path))
+        };
+        // SAFETY: single owner before publication.
+        match unsafe { &mut (*engine).0 }.load_context_corpus(Path::new(base), dir) {
+            Ok(()) => SHANJIE_OK,
+            Err(_) => SHANJIE_ERR_LOAD,
+        }
+    })
+}
+
 /// Toggle the local character model for future composition (decoder.md §4.6.1).
 ///
 /// # Safety

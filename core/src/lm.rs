@@ -2295,7 +2295,7 @@ pub(crate) fn decode_in_context<'a>(
     recur: Option<&RecurGrams>,
     tone3: Option<(&[crate::tone3::Pos], f64)>,
     mixed: Option<MixedEdges<'_, 'a>>,
-    domain: Option<&str>,
+    domain: Option<(&str, &crate::context::TextModel)>,
     contextual_learning: bool,
 ) -> Result<Vec<Scored<'a>>, Error> {
     // A whole learned reading can span several competing segmentations. Suppress
@@ -2306,7 +2306,7 @@ pub(crate) fn decode_in_context<'a>(
             !ln.learner.lookup_in_context(&key, syls, ln.today, contextual_learning).1.is_empty()
         })
     });
-    let mut histories = domain.map(|left| vec![vec![crate::context::History::new(left, "")]]);
+    let mut histories = domain.map(|(left, model)| (model, vec![vec![crate::context::History::new(left, "")]]));
     let recur = recur.filter(|r| !r.is_empty());
     let boost = lex.boost_now();
     let base = &*lex.base;
@@ -2510,8 +2510,8 @@ pub(crate) fn decode_in_context<'a>(
                             _ => delta,
                         };
                         let delta = match &histories {
-                            Some(cache) if learned.is_none() || hits[hits_of[hi]].1.is_empty() => {
-                                delta - cache[i - l][hi].score(word, i == n)
+                            Some((model, cache)) if learned.is_none() || hits[hits_of[hi]].1.is_empty() => {
+                                delta - cache[i - l][hi].evaluate(model, word, i == n)
                             }
                             _ => delta,
                         };
@@ -2562,7 +2562,7 @@ pub(crate) fn decode_in_context<'a>(
             h.ctx = lm.ctx_of(h.last);
             h.tri = lm.tri_of(cfg, h.prev, h.last, &mut memo);
         }
-        if let (Some(cache), Some(left)) = (&mut histories, domain.filter(|_| i < n)) {
+        if let (Some((_, cache)), Some((left, _))) = (&mut histories, domain.filter(|_| i < n)) {
             // Only the surviving paths need a history. Reuse it across all outgoing edges.
             cache.push(cand.iter().map(|h| crate::context::History::new(left, &h.surface)).collect());
         }

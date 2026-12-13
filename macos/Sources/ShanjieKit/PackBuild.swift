@@ -57,6 +57,7 @@ enum PackBuildNote: Sendable, Equatable {
     case packsFailed(code: Int32, keptMask: UInt32)
     case noPackBuildFailedToo(code: Int32)
     case newFailed(code: Int32)
+    case loadCorpusFailed(code: Int32)
     case loadLMFailed(code: Int32)
     case loadTinyFailed(code: Int32)
     case loadColloquialFailed(code: Int32)
@@ -82,6 +83,8 @@ struct PackBuildOps: Sendable {
 
 /// Everything a build reads: values and paths, never a `Shell` or an engine (docs/spec/macos-shell.md §2.1).
 struct PackBuildPlan: Sendable {
+    var corpusBase: String? = nil
+    var corpusDirectory: String? = nil
     var dataDir: String
     var packsDir: String
     var layout: UInt32
@@ -210,6 +213,10 @@ enum PackBuild {
         guard let e = made else {
             notes.append(.newFailed(code: code))
             return result(nil, loaded: 0, allLoaded: false, tiny: false)
+        }
+        if let base = plan.corpusBase {
+            let status = shanjie_engine_load_context_corpus(e, base, plan.corpusDirectory)
+            if status != 0 { notes.append(.loadCorpusFailed(code: status)) }
         }
         if plan.shared != nil {
             // All or nothing: the engine has the model, the small model and the colloquial table.

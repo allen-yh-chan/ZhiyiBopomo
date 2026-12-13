@@ -301,6 +301,9 @@ fn run() -> Result<(), String> {
     eprintln!("lexicon: source={}", e.lexicon_source());
     eprintln!("predidx: source={}", e.predidx_source());
     e.set_learn_guard(guard);
+    if context_model {
+        e.load_context_corpus(&root.join("data/zhiyi-corpus.txt"), None).map_err(|_| "invalid context corpus")?;
+    }
     e.set_context_model(context_model);
     if from_start {
         e.set_forward_selection(true);

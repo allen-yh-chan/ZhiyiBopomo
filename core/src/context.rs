@@ -3,6 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+pub(crate) mod corpus;
+
 const WINDOW: usize = 12;
 
 fn clause_boundary(c: char) -> bool {
@@ -63,7 +65,7 @@ fn symbol(c: char) -> char {
 /// Character sequences across word boundaries, counted once per training sentence.
 /// The final marker distinguishes standalone phrases from frequent prefixes.
 #[derive(Default)]
-struct TextModel {
+pub(crate) struct TextModel {
     skip: HashMap<[char; 4], f64>,
     pairs: HashMap<[char; 2], f64>,
     triples: HashMap<[char; 3], f64>,
@@ -151,6 +153,10 @@ impl TextModel {
                 m.four.entry(k).or_insert((weight * 2.5).min(3.6));
             }
         }
+        // Backfill above needs all associations. Evaluation only visits those
+        // whose destination pair has independent support.
+        m.skip.retain(|k, _| m.pairs.contains_key(&[k[2], k[3]]));
+        m.skip.shrink_to_fit();
         m
     }
 }
@@ -173,13 +179,7 @@ impl History {
         Self(t)
     }
 
-    pub(crate) fn score(self, word: &str, terminal: bool) -> f64 {
-        static MODEL: std::sync::OnceLock<TextModel> = std::sync::OnceLock::new();
-        let m = MODEL.get_or_init(|| TextModel::train(include_str!("../../data/zhiyi-corpus.txt")));
-        self.evaluate(m, word, terminal)
-    }
-
-    fn evaluate(self, m: &TextModel, word: &str, terminal: bool) -> f64 {
+    pub(crate) fn evaluate(self, m: &TextModel, word: &str, terminal: bool) -> f64 {
         let mut t = self.0;
         let mut score = 0.0;
         for c in word.chars().map(symbol) {
