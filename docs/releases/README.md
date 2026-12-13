@@ -1,5 +1,7 @@
 # Release 說明
 
+> 以下為善解上游的版本紀錄。知意以 [GitHub Releases](https://github.com/allen-yh-chan/ZhiyiBopomo/releases) 的手動發布說明為準。
+
 每一個 GitHub Release 的說明本文都放在這裡，一個 Release 一個檔，檔名就是 tag（`v0.3.0.md`、`model-v3.md`、`classes-v1.md`）。內容是中文、手寫，不用 GitHub 自動產生的說明。以這裡為準：在網頁上改了說明，要同步回這個檔。規格：`docs/spec/release-and-ci.md` §5.4。
 
 - **輸入法的版本（`v*`）**：推 tag 之前，`<tag>.md` 要先寫好、經 PR 合併到 main（推 tag 要事先核准）；跨版本 benchmark 與保留集也要先跑完、結果進 main（`docs/spec/evaluation.md` §7）。`release.yml` 的 gate 找不到這個檔、或檔案只有空白，就不發版（在等 CI 之前就檢查）；publish 用它當說明（`--notes-file`）。它是目前最大的版本號時標成 Latest；替舊版本線補發的修正版不搶 Latest。重跑 publish 時 Release 已經存在，說明和這個檔不同會出警告。

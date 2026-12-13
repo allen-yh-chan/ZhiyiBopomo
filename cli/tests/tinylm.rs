@@ -533,7 +533,7 @@ fn a_boundary_model_keys_cli_rows_with_key_for_len() {
 }
 
 /// Verifies that `stderr` has a `tinylm: rerank n=...` line matching both `tools/bench.py`'s `RERANK` regex and
-/// `scripts/ci/latency_gate.py`'s `RERANK` regex, returning `(n, rows_kept_first)`.
+/// `scripts/bench/latency_gate.py`'s `RERANK` regex, returning `(n, rows_kept_first)`.
 fn parse_and_assert_rerank_stderr_line(stderr: &str) -> (usize, usize) {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let float_chars = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'.');

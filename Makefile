@@ -23,8 +23,7 @@ build: rust
 	@$(call rebuild_if_header_stale,Debug)
 	swift build --package-path macos --force-resolved-versions
 
-# Everything, in the order it always ran. docs/spec/release-and-ci.md §7 says which part a change runs before a commit. CI runs cargo test, swift test
-# and only part of test-python, so any Python change runs test-python locally.
+# Run the full local test suite.
 test: test-rust test-python test-swift
 
 test-rust:
@@ -70,8 +69,8 @@ test-python:
 	python3 -W ignore -m unittest tools/test_kn_cont.py tools/test_extra_overlay.py
 	python3 -W ignore -m unittest tools/test_evalstats.py
 	python3 -m unittest tools/test_bench.py
-	# docs/spec/release-and-ci.md §8: the parsers, the input check and the verdict of the latency workflow's script.
-	python3 scripts/ci/latency_gate.py --self-test
+	# Check the local latency benchmark parsers and input validation.
+	python3 scripts/bench/latency_gate.py --self-test
 	python3 -m unittest tools/test_std_exempt.py
 	python3 -W ignore -m unittest tools/test_kpi.py
 	python3 -m unittest tools/test_build_english_words.py
@@ -119,8 +118,8 @@ test-swift-timing: rust
 
 # build/$(DEV_APP_NAME) with the development bundle ID by default; build/$(APP_NAME) with
 # `make bundle BUNDLE_ID=com.nyanako.inputmethod.shanjie` (scripts/build-app.sh reads BUNDLE_ID and OUT_DIR from the
-# environment; make exports command-line variables to it). Both are sandboxed: build only, do not run them locally until CI
-# has shown that a build without a migration list moves no data (docs/spec/install-and-update.md §2.6).
+# environment; make exports command-line variables to it). Both are sandboxed: build only, do not run them locally until a sandbox test
+# has verified that a build without a migration list moves no data (docs/spec/install-and-update.md §2.6).
 .PHONY: zhiyi-bopomo zhiyi-bopomo-check zhiyi-bopomo-install
 ZHIYI_BOPOMO_ID := org.zhiyibopomo.inputmethod.zhiyi
 ZHIYI_APP_NAME := 知意注音.app
@@ -167,10 +166,10 @@ installer:
 	SHANJIE_VERSION=$$V scripts/build-installer.sh build build/bopomola-$$V-macos.zip
 
 # The selftest from the configuration that ships: release, sandboxed, inside a .app, run from the bundle's own Resources. The
-# bundle ID is the one knob and is always a throwaway ID with no migration list (CI passes one per run); the shipping ID's
-# selftest runs only in CI, in scripts/test-sandbox-migration.sh and check-app.sh (docs/spec/install-and-update.md §10.2). Nothing is
+# bundle ID is the one knob and is always a throwaway ID with no migration list; the shipping ID's
+# selftest is reserved for isolated checks with scripts/test-sandbox-migration.sh and check-app.sh (docs/spec/install-and-update.md §10.2). Nothing is
 # installed or registered. The selftest itself writes no files or preferences, but its first run in the sandbox creates
-# ~/Library/Containers/<that ID> (docs/spec/macos-shell.md §6). Until CI has shown that a build without a migration list
+# ~/Library/Containers/<that ID> (docs/spec/macos-shell.md §6). Until a sandbox test has shown that a build without a migration list
 # moves no data, this is not run on a developer machine (docs/spec/install-and-update.md §2.6).
 SELFTEST_BUNDLE_ID ?= com.nyanako.inputmethod.shanjie.selftest
 # The folder the ID builds into, by the same rule as scripts/build-app.sh (the shipping ID, else the development name).

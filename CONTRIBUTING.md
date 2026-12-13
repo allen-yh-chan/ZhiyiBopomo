@@ -6,7 +6,7 @@
 - 修正詞庫；
 - 改 Swift 殼或 Rust 核心。
 
-先看網站的「更新紀錄」與「路線圖」（https://bopomola.dev/updates 、https://bopomola.dev/roadmap ），知道現在做到哪裡；現在的行為與規格在 `docs/spec/`，評測方法在 `docs/spec/evaluation.md`，建置、CI 與本機關卡在 `docs/spec/release-and-ci.md`。
+知意採用本機測試與手動發布。Mac 版建置與安裝請先看 [README](README.md) 和 [知意注音說明](ZhiyiBopomo.md)。下方善解的開發環境與評測方式保留供參考。
 
 ## 回報選錯的字
 
@@ -26,8 +26,8 @@
 | 項目 | 版本 |
 |---|---|
 | macOS | 26 以上，Apple 晶片 |
-| Xcode | 27（CI 用 `xcode-27`） |
-| Rust | 1.97.1（和 CI 相同；評測的 golden 檔是用這一版產生的） |
+| Xcode | 27 |
+| Rust | 1.97.1（評測的 golden 檔是用這一版產生的） |
 | GitHub CLI（已 `gh auth login`）或 curl | 下載語言模型與詞類表 |
 
 步驟：
@@ -69,7 +69,7 @@ scripts/install-ime.sh "build/善解（開發版）.app"
 
 - 本機組建裝成「善解（開發版）」：`~/Library/Input Methods/善解（開發版）.app`，上一版留在 `.shanjie-dev-previous`。第一次要在「系統設定 → 鍵盤 → 輸入方式」加入一次。
 - 它的 bundle ID 是 `com.nyanako.inputmethod.shanjie.dev`，輸入模式、偏好設定與學習資料（App 沙盒的 container）都和正式版分開，不會覆蓋或搬走已裝好的「善解輸入法」（正式版或 Homebrew 版），所以不必先移除 Homebrew 版。
-- 正式 bundle ID 的組建（`make bundle BUNDLE_ID=com.nyanako.inputmethod.shanjie`）只給 CI 與發版用；不要在自己的機器上執行或安裝：它第一次啟動就會把正式版的學習資料搬進它的 container（`docs/spec/install-and-update.md` §2.1）。
+- 善解的正式識別碼 `com.nyanako.inputmethod.shanjie` 只供上游使用。知意請用 `make zhiyi-bopomo-check` 及 `build/安裝知意注音.command`，避免影響善解的選字記憶。
 
 各項檢查的細節在 `docs/spec/release-and-ci.md` §7。
 
@@ -141,7 +141,7 @@ $B report $OUT      # 背景臂（-now）對同一臂列關的 Engine::key、Pre
 
 PR 需要：
 
-- **CI 全綠**：Rust 測試、Swift 測試、Python 工具測試（`ci.yml` 的 `python` job；僅涵蓋 `make test-python` 的一部分，改到 Python 仍須在本機跑 `make test-python`）、bundle 檢查與 Windows CI（`windows`、`windows-tests`、`rowstats`、`windows-msi`）；純文件與網站改動會經 `scripts/ci-changes.sh` 略過重型建置。
+- **本機驗證**　依修改範圍執行測試，在 PR 附上指令、結果和未涵蓋的環境。知意 Mac 版執行 `make zhiyi-bopomo-check`，Python 工具執行 `make test-python`。純文件變更請核對連結及範例。
 - **說明怎麼看到它有效**：測試名稱、評測數字，或實機操作的步驟。
 - **改到選字結果的改動，附開發集的前後數字**：
   - 在改動前後各跑一次，聊天與書面兩種設定都跑：

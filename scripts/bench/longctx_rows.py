@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Row file for the long-context rerank latency of .github/workflows/latency-gate.yml.
+"""Prepare rows for the local long-context latency benchmark.
 
 The latency of one rerank depends on how long the left context is, hardly on what it says, so the rows are put together
 from public rows that are already tracked: each row is `context|sentence|readings`, the sentence and its readings taken
@@ -7,7 +7,7 @@ from a source row unchanged, the context the last CTX Han characters of other so
 punctuation, no other characters: a 64-character context is 64 tokens for the small model). Nothing is random: row i
 takes source row i mod N and starts its context at a fixed stride, so the same sources give the same bytes.
 
-  python3 scripts/ci/longctx_rows.py --out FILE [--root REPO] [--rows 3000] [--ctx 64]
+  python3 scripts/bench/longctx_rows.py --out FILE [--root REPO] [--rows 3000] [--ctx 64]
 
 Prints `rows=<n> min_context=<han characters> sha256=<of the file>` and exits 1 when a row would not meet --ctx.
 """

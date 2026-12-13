@@ -6,7 +6,7 @@
 
 ## 檢查
 
-- [ ] CI 全綠
+- [ ] 已在本機驗證本次變更，並附上測試結果
 - [ ] 每個 commit 都有 `Signed-off-by`（`git commit -s`）
 - [ ] 相關文件已更新（`docs/spec/` 的規格、README）
 - [ ] 沒有讀或使用 `eval/holdout/` 的內容
