@@ -834,3 +834,29 @@ fn chat_uses_context_without_a_previous_correction() {
         assert!(result.first_ok && result.final_ok, "{left} {:?}", result.first);
     }
 }
+
+#[test]
+fn clause_initial_homophones_use_the_continuation() {
+    let lenient = load_lenient().unwrap();
+    let cfg = Cfg {
+        correct: false,
+        rerank: Rerank::Each,
+        pred_async: PredAsync::Off,
+        strict: true,
+    };
+    for profile in [Profile::Chat, Profile::Formal] {
+        let (_guard, mut e) = engine(profile, false);
+        for (left, gold, reading) in [
+            ("看狀況是不是一樣，", "為兩點測試先準備", "ㄨㄟˋ ㄌㄧㄤˇ ㄉㄧㄢˇ ㄘㄜˋ ㄕˋ ㄒㄧㄢ ㄓㄨㄣˇ ㄅㄟˋ"),
+            ("先確認網路正常", "，為兩點測試先準備", "， ㄨㄟˋ ㄌㄧㄤˇ ㄉㄧㄢˇ ㄘㄜˋ ㄕˋ ㄒㄧㄢ ㄓㄨㄣˇ ㄅㄟˋ"),
+            ("看狀況是不是一樣，", "未完成的工作", "ㄨㄟˋ ㄨㄢˊ ㄔㄥˊ ㄉㄜ˙ ㄍㄨㄥ ㄗㄨㄛˋ"),
+            ("看狀況是不是一樣，", "兩位同事", "ㄌㄧㄤˇ ㄨㄟˋ ㄊㄨㄥˊ ㄕˋ"),
+            ("看狀況是不是一樣，", "味道很好", "ㄨㄟˋ ㄉㄠˋ ㄏㄣˇ ㄏㄠˇ"),
+            ("看狀況是不是一樣，", "衛生紙用完了", "ㄨㄟˋ ㄕㄥ ㄓˇ ㄩㄥˋ ㄨㄢˊ ㄌㄜ˙"),
+        ] {
+            let syllables = reading.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+            let result = replay_row(&mut e, left, &syllables, gold, &lenient, cfg).unwrap();
+            assert!(result.first_ok && result.final_ok, "{left}{gold} {:?}", result.first);
+        }
+    }
+}
