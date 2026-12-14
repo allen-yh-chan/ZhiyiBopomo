@@ -409,7 +409,7 @@ SHANJIE_TW_CLEAN=off python3 tools/build_overlay.py --tails-only --supplement --
   - (a) 開了之後第一名是另一個詞包詞：詞包內同音；
   - (b) 不開時第一名不是 w、而且在「參考名單」（建置時抓到的所有來源名稱，在任何過濾之前）裡：搶走了拼出來的名字；
   - (c) 不開時第一名是既有詞庫的詞，開了之後變成 w：詞包詞把既有詞擠下第一名。
-  
+
   第一名沒變的，詞包的寫法只多一個候選，不必處置。(c) 依規則處理：既有詞勝，詞包詞丟掉，丟掉之後別的詞可能跟著變，重跑到沒有 (c) 為止（`LEXICON_RULE_ROUNDS` = 5，超過報錯）；動漫、資訊詞包與名單層的 (a)(b) 要在各自的處置檔有對應列，沒處置的列進報告，合併前未處置的讀音數必須是 0（寫在清單檔的 `unresolved_collision_readings`）；經典台詞詞包只處理 (c)。處置檔格式同 `names-collisions.tsv`（§3.4）。
 - **解碼**：呼叫評測 CLI（`target/release/shanjie-eval`，建置前先 `cargo build --release --locked`，`SHANJIE_EVAL` 可指定別的執行檔），執行緒數 `SHANJIE_THREADS`（Mac 預設 1，其他機器預設用滿核心；CLI 保證輸出與執行緒數無關）。
 - **輸出**：`*-add.tsv`、`*-sources.tsv`（動漫、資訊）、清單檔 `*.json`（版號、各來源數量、每個檔的 SHA-256 與位元組數）；先寫 `.tmp` 再改名。同一份快取（與計數檔）離線建兩次，輸出逐位元組相同。
