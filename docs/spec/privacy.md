@@ -1,4 +1,5 @@
 # 隱私
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 這份寫的是現在的行為。
 

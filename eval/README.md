@@ -1,4 +1,5 @@
 # 評測資料
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 | 路徑 | 列數 | 讀音 | 用途 |
 |---|---|---|---|

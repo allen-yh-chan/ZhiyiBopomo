@@ -1,4 +1,5 @@
 # 發版與 CI
+<!-- Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0). -->
 
 > **善解上游歷史參考**　知意已移除 GitHub Actions 工作流程和專用腳本。以下內容記錄上游設計。知意的建置與手動驗證見 [README](../../README.md) 和 [貢獻指南](../../CONTRIBUTING.md)。本機延遲測試可執行 `python3 scripts/bench/latency_gate.py --self-test`。
 

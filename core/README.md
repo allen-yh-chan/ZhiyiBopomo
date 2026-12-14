@@ -4,7 +4,7 @@
 
 ## 最小整合
 
-將整個 `core/` 放在工作區外。進入該目錄後執行下列指令，第二行的參數請換成執行時詞庫的絕對路徑（原專案中的 `data/lexicon`）。
+將整個 `core/` 放在工作區外。單獨建置時 Cargo 會建立自己的 Cargo.lock。若要沿用專案鎖定的相依版本，先把原專案根目錄的 Cargo.lock 複製到這份核心目錄。進入該目錄後執行下列指令，第二行的參數請換成執行時詞庫的絕對路徑（原專案中的 `data/lexicon`）。
 
 ```sh
 cargo build --release --lib
@@ -29,7 +29,7 @@ zhiyi_core = { package = "core", path = "../core" }
 
 ## 跨平台驗證
 
-在完整專案根目錄的 Mac 上，先備妥 Rust、Xcode 命令列工具、Python 3、Cargo 依賴快取及模型。首次可用 `cargo fetch --locked` 和 `bash scripts/fetch-models.sh` 準備。只驗本機時直接執行 `python3 scripts/check-zhiyi-core.py`。加入已安裝的 Rust 目標可驗證跨平台建置。
+在完整專案根目錄的 Mac 上，先備妥 Rust、Xcode 命令列工具、Python 3、Cargo 依賴快取及模型。首次可用 `cargo fetch --locked` 和 `bash scripts/fetch-models.sh` 準備。只驗本機時直接執行 `make zhiyi-core-check`。加入已安裝的 Rust 目標可驗證跨平台建置。
 
 ```sh
 python3 scripts/check-zhiyi-core.py \

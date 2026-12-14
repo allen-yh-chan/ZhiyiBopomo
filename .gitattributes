@@ -1,3 +1,4 @@
+# Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 # Windows checks out with core.autocrlf=true by default: a CRLF in data/lexicon/digits.tsv makes `DigitTable::parse` fail and the digit layer
 # silently switch off (docs/spec/windows-tip.md §2.7). `text=auto` leaves what git judges binary (eval/golden's .sjlm, .sjc, .sjkn,
 # .sjtl, .sjt3) alone, so golden bytes never change.

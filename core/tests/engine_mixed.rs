@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! Mixed words (docs/spec/english-mixed.md §5.7): an English token followed by syllables the table `mixed-words.tsv` has as one word
 //! (`CP值`) adds that word to the candidate list; choosing it puts one token of the punctuation kind in their place. Real lexicon
 //! and model, standard layout, English mixing on, adjacent-key slips off; a small test table except in the check set's test.
