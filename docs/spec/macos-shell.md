@@ -621,4 +621,3 @@ IMK 對每個 client 各建一個 controller，但引擎只有一個。殼用 `w
 - `testTheTimingLogRecordsKeysRowsAndCatchUps`：紀錄的行、封閉的文法、補算次數、預設關。
 
 實機（VM）：三種設定（背景、同步、預測列關）交錯的延遲與零閃驗收，讀 §14.5 的紀錄。
-
