@@ -224,51 +224,6 @@ impl History {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{History, TextModel};
-
-    #[test]
-    fn evidence_depends_on_corpus_and_context_even_for_unseen_combinations() {
-        // Nothing in either training set contains the four adjacent test characters.
-        // Swapping the two contexts must reverse the ranking with identical counts.
-        let train = |a: &str, b: &str| {
-            let mut text = String::new();
-            for i in 0..8 {
-                text.push_str(&format!("{a}慢慢變成藍色{i}\n{b}慢慢變成紅色{i}\n"));
-            }
-            TextModel::train(&text)
-        };
-        let difference = |m: &TextModel, before: &str| {
-            let h = History::new(before, "");
-            h.evaluate(m, "藍色", true) - h.evaluate(m, "紅色", true)
-        };
-        let m = train("天空", "晚霞");
-        assert!(difference(&m, "天空") > 0.0);
-        assert!(difference(&m, "晚霞") < 0.0);
-        assert!(difference(&train("晚霞", "天空"), "天空") < 0.0);
-        assert_eq!(difference(&m, "天空，"), 0.0);
-        assert_eq!(difference(&m, "天空遠遠超過本段可以使用的上下文長度"), 0.0);
-    }
-
-    #[test]
-    fn character_history_is_independent_of_segmentation_and_shares_numeric_evidence() {
-        let m = TextModel::train("走過三座橋\n");
-        let start = History::new("", "");
-        let path = start.evaluate(&m, "走過", false)
-            + History::new("", "走過").evaluate(&m, "七座橋", true);
-        assert!(path > 0.0);
-        assert!((path - start.evaluate(&m, "走過3座橋", true)).abs() < 1e-10);
-        assert_eq!(History::new("走過", "").evaluate(&m, "三座橋", true), path);
-        assert_eq!(start.evaluate(&m, "完全無關", true), 0.0);
-    }
-
-    #[test]
-    fn a_repeated_phrase_in_one_sentence_does_not_create_frequency_support() {
-        let m = TextModel::train("陽光陽光陽光陽光陽光陽光陽光陽光");
-        assert_eq!(History::new("", "").evaluate(&m, "陽光", true), 0.0);
-    }
-}
 /// Reuse the chat model's existing log10 likelihoods. A single ambiguous
 /// disyllable may move only when ten times as likely as the incumbent and twice as likely as
 /// every other eligible path, with unchanged segmentation and context.
@@ -326,6 +281,52 @@ pub(crate) fn contextual_pick(
 }
 
 #[cfg(test)]
+mod tests {
+    use super::{History, TextModel};
+
+    #[test]
+    fn evidence_depends_on_corpus_and_context_even_for_unseen_combinations() {
+        // Nothing in either training set contains the four adjacent test characters.
+        // Swapping the two contexts must reverse the ranking with identical counts.
+        let train = |a: &str, b: &str| {
+            let mut text = String::new();
+            for i in 0..8 {
+                text.push_str(&format!("{a}慢慢變成藍色{i}\n{b}慢慢變成紅色{i}\n"));
+            }
+            TextModel::train(&text)
+        };
+        let difference = |m: &TextModel, before: &str| {
+            let h = History::new(before, "");
+            h.evaluate(m, "藍色", true) - h.evaluate(m, "紅色", true)
+        };
+        let m = train("天空", "晚霞");
+        assert!(difference(&m, "天空") > 0.0);
+        assert!(difference(&m, "晚霞") < 0.0);
+        assert!(difference(&train("晚霞", "天空"), "天空") < 0.0);
+        assert_eq!(difference(&m, "天空，"), 0.0);
+        assert_eq!(difference(&m, "天空遠遠超過本段可以使用的上下文長度"), 0.0);
+    }
+
+    #[test]
+    fn character_history_is_independent_of_segmentation_and_shares_numeric_evidence() {
+        let m = TextModel::train("走過三座橋\n");
+        let start = History::new("", "");
+        let path = start.evaluate(&m, "走過", false)
+            + History::new("", "走過").evaluate(&m, "七座橋", true);
+        assert!(path > 0.0);
+        assert!((path - start.evaluate(&m, "走過3座橋", true)).abs() < 1e-10);
+        assert_eq!(History::new("走過", "").evaluate(&m, "三座橋", true), path);
+        assert_eq!(start.evaluate(&m, "完全無關", true), 0.0);
+    }
+
+    #[test]
+    fn a_repeated_phrase_in_one_sentence_does_not_create_frequency_support() {
+        let m = TextModel::train("陽光陽光陽光陽光陽光陽光陽光陽光");
+        assert_eq!(History::new("", "").evaluate(&m, "陽光", true), 0.0);
+    }
+}
+
+#[cfg(test)]
 mod first_choice_tests {
     use super::contextual_pick;
     #[test]
@@ -355,5 +356,49 @@ mod first_choice_tests {
         assert_eq!(pick(vec!["甲丙", "春夏", "秋冬"], true), 0);
         assert_eq!(pick(vec!["甲丙", "春夏", "秋雨"], false), 0);
         assert_eq!(pick(vec!["甲", "丙", "春夏", "秋冬"], false), 0);
+    }
+
+    #[test]
+    fn separates_incumbent_odds_from_runner_up_odds() {
+        let words = [vec!["甲乙"], vec!["甲丙"], vec!["丁戊"]];
+        let pick = |scores: &[f64]| {
+            contextual_pick(&words[..scores.len()], scores, &[false; 3], 0, "春夏秋冬")
+        };
+        assert_eq!(pick(&[-0.999, 0.0]), 0);
+        assert_eq!(pick(&[-1.0, 0.0]), 1);
+        let twice = std::f64::consts::LOG10_2;
+        assert_eq!(pick(&[-1.0, 0.0, -twice + 0.0001]), 0);
+        assert_eq!(pick(&[-1.0, 0.0, -twice]), 1);
+        assert_eq!(pick(&[-1.0, 0.0, -twice - 0.0001]), 1);
+    }
+
+    #[test]
+    fn changed_span_is_one_han_pair_even_with_ample_context() {
+        let pick = |a, b| contextual_pick(&[a, b], &[-2., -1.], &[false; 2], 0, "春夏秋冬");
+        assert_eq!(pick(vec!["甲乙"], vec!["甲丙"]), 1);
+        assert_eq!(pick(vec!["甲"], vec!["丙"]), 0);
+        assert_eq!(pick(vec!["甲乙丁"], vec!["甲丙丁"]), 0);
+        assert_eq!(pick(vec!["甲乙"], vec!["甲A"]), 0);
+        assert_eq!(pick(vec!["甲A"], vec!["甲乙"]), 0);
+        assert_eq!(
+            pick(vec!["甲乙", "冬天", "山水"], vec!["甲丙", "冬天", "山河"]),
+            0
+        );
+    }
+
+    #[test]
+    fn punctuation_stops_left_support_at_four_han_boundary() {
+        let pick = |left| {
+            contextual_pick(
+                &[vec!["甲乙"], vec!["甲丙"]],
+                &[-2., -1.],
+                &[false; 2],
+                0,
+                left,
+            )
+        };
+        assert_eq!(pick("夏秋冬"), 0);
+        assert_eq!(pick("春，夏秋冬"), 0);
+        assert_eq!(pick("春夏秋冬"), 1);
     }
 }
