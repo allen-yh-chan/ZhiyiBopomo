@@ -556,7 +556,7 @@ struct SettingsPageForm: View {
             case .diagnostics:
                 Section("診斷") {
                     Toggle("記錄偶發問題的診斷資料", isOn: Binding(get: { model.diagLog }, set: { model.setDiagLog($0) }))
-                    Text("只存在這台 Mac 的記憶體裡，不會自動送出。會記下放開 Shift 時算不算單按（按著 Shift 打字時不記）、切換中英、換 App 的時間與 App 的識別碼（例如 com.apple.TextEdit），以及每段期間 Shift 等修飾鍵是否都送到了輸入法（和系統的總次數比對，只記全部、部分或沒有，不記次數與哪個鍵），不記你打的字。紀錄留到輸入法結束，可能涵蓋好幾天；安全輸入時不記 Shift；輸入法察覺到安全輸入的那一段，這一項也不記；切換中英照記。")
+                    Text("只存在這台 Mac 的記憶體裡，結束知意就清除，不會自動送出。記錄 Shift 判斷、切換中英、換 App 的時間與識別碼，以及每段啟用期間最後一次按鍵的處理結果與修飾鍵送達情形。不記文字、鍵碼或次數。偵測到安全輸入時略過該段按鍵摘要及當下的 Shift 判斷，仍記錄中英切換。")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("複製診斷紀錄…") { model.openDiagPreview() }
                         .disabled(model.diagLogEmpty)
