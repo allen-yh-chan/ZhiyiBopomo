@@ -1257,6 +1257,7 @@ pub struct Engine {
     key_scheme: u8,
     /// In the Mac key scheme, open a correction at the beginning of the target word.
     forward_selection: bool,
+    corpus: Option<Arc<crate::context::TextModel>>,
     context_model: bool,
     /// Vertical 3-column expand (`set_vertical_expand`, default false): latched at window open (`Cands::win_expand`).
     vertical_expand: bool,
@@ -2130,6 +2131,7 @@ impl Engine {
             cand_vertical: false,
             key_scheme: 0,
             forward_selection: false,
+            corpus: None,
             context_model: false,
             vertical_expand: false,
             punct_layout: 0,
@@ -3230,6 +3232,17 @@ impl Engine {
         self.setting_changed();
         self.cand_vertical = on;
         self.handled()
+    }
+
+    /// Load an immutable context snapshot at engine construction. A failed
+    /// extension set keeps the previous snapshot or installs the base alone.
+    pub fn load_context_corpus(&mut self, base: &Path, dir: Option<&Path>) -> Result<(), EngineError> {
+        let (snapshot, degraded) = crate::context::corpus::load(base, dir).map_err(|_| EngineError::LoadFailed)?;
+        if !degraded || self.corpus.is_none() {
+            self.setting_changed();
+            self.corpus = Some(snapshot);
+        }
+        if degraded { Err(EngineError::LoadFailed) } else { Ok(()) }
     }
 
     /// Enable the on-device character model for future input.
@@ -5460,7 +5473,7 @@ impl Engine {
                     let left = if self.left_full.is_empty() { &self.left } else { &self.left_full };
                     format!("{left}{out}{}", if after_run { self.run.as_str() } else { "" })
                 });
-                let domain = domain_text.as_deref();
+                let domain = domain_text.as_deref().zip(self.corpus.as_deref());
                 let mut best = {
                     crate::ph!(DECODE);
                     decode_in_context(

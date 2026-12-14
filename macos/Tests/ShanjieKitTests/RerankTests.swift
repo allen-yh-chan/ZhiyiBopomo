@@ -41,9 +41,9 @@ final class RerankTests: XCTestCase {
     /// The shipped default is on (docs/spec/semantic-rerank.md §1.2, §8.2); every test but the default's own still switches rerank on explicitly, through
     /// a stored true.
     private func makeShell(store: RerankStore = MemoryRerankStore(true), runner: RerankRunner, demote: DemoteStore = MemoryDemoteStore(),
-                           frees: FreeCounter, resources: URL? = nil, forwardSelection: Bool = false, contextModel: Bool = false) -> Shell {
+                           frees: FreeCounter, resources: URL? = nil, forwardSelection: Bool = false, contextModel: Bool = false, directory: URL? = nil) -> Shell {
         let shell = Shell(resources: resources ?? self.resources, panel: FakePanel(), isSecureInput: { false }, layoutStore: MemoryLayoutStore(),
-                          learningDirectory: nil, dialogs: FakeDialogs(), demoteStore: demote, predictionStore: MemoryPredictionStore(),
+                          learningDirectory: directory, dialogs: FakeDialogs(), demoteStore: demote, predictionStore: MemoryPredictionStore(),
                           abbreviationStore: MemoryAbbreviationStore(), englishStore: MemoryEnglishStore(overwrite: true), acgPackStore: MemoryAcgPackStore(), quotePackStore: MemoryQuotePackStore(), glassTintStore: MemoryGlassTintStore(),
                           candidateOrientationStore: MemoryCandidateOrientationStore(), rerankStore: store, rerankRunner: runner,
                           profileModeStore: MemoryProfileModeStore(), appProfileStore: MemoryAppProfileStore(),
@@ -73,6 +73,77 @@ final class RerankTests: XCTestCase {
         }
         let index = try XCTUnwrap(c.panel.items.firstIndex(of: word))
         c.type(String(index + 1))
+    }
+
+    private static let corpusExamples = ["常見", "具體", "有趣", "真實", "簡單", "複雜", "罕見", "特殊"]
+        .map { "分析\($0)情境中的實例" }.joined(separator: "\n")
+
+    func testZhiyiBopomoCorpusReloadWaitsForComposition() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("corpus")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = dir.appendingPathComponent("sample.txt")
+        let runner = HeldRerankRunner(), frees = FreeCounter()
+        counters.append(frees)
+        let shell = makeShell(runner: runner, frees: frees, forwardSelection: true, contextModel: true, directory: root)
+        shell.applyEnglishOverwrite(false)
+        let c = Controller(shell, bundle: Self.chatApp)
+        c.client.before = "老師舉出生活中的"
+        c.session.activate()
+        defer { c.session.deactivate() }
+        func compose(_ expected: String) {
+            XCTAssertTrue(c.type(Layouts.keys("ㄕˊ ㄌㄧˋ", eten: false)).allSatisfy { $0 })
+            runner.drain()
+            XCTAssertEqual(c.client.marked, expected)
+        }
+        compose("實力")
+        let initial = shell.acgPackOn
+        try Self.corpusExamples.write(to: file, atomically: true, encoding: .utf8)
+        shell.setAcgPack(!initial)
+        XCTAssertEqual(shell.packBuildShared.last, true)
+        XCTAssertEqual(c.client.marked, "實力")
+        XCTAssertTrue(c.press(Keys.esc))
+        shell.installIfReady()
+        compose("實例")
+        XCTAssertTrue(c.press(Keys.esc))
+        try FileManager.default.moveItem(at: file, to: dir.appendingPathComponent("sample.disabled"))
+        shell.setAcgPack(initial)
+        compose("實力")
+        XCTAssertTrue(c.press(Keys.esc))
+    }
+
+    func testZhiyiBopomoCorpusChangesFirstChoiceWithoutLearning() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("corpus")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = dir.appendingPathComponent("sample.txt")
+        func check(_ expected: String) {
+            let runner = HeldRerankRunner(), frees = FreeCounter()
+            counters.append(frees)
+            let shell = makeShell(runner: runner, frees: frees, forwardSelection: true, contextModel: true, directory: root)
+            shell.applyEnglishOverwrite(false)
+            let c = Controller(shell, bundle: Self.chatApp)
+            c.client.before = "老師舉出生活中的"
+            c.session.activate()
+            XCTAssertTrue(c.type(Layouts.keys("ㄕˊ ㄌㄧˋ", eten: false)).allSatisfy { $0 })
+            runner.drain()
+            XCTAssertEqual(c.client.marked, expected)
+            XCTAssertTrue(c.press(Keys.esc))
+            c.session.deactivate()
+        }
+        check("實力")
+        try Self.corpusExamples.write(to: file, atomically: true, encoding: .utf8)
+        check("實例")
+        let cache = dir.appendingPathComponent(".zhiyi-context.bin")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
+        try Data([0xff]).write(to: cache)
+        check("實例")
+        try Data([0xff]).write(to: file)
+        check("實力")
+        try FileManager.default.removeItem(at: file)
+        check("實力")
     }
 
     func testFirstCharacterCorrectionLearnsThePair() throws {

@@ -1826,6 +1826,8 @@ public final class Shell {
     private func makePlan(shared: SharedParts?) -> PackBuildPlan {
         let counter = engineCounter, free = engineFree
         return PackBuildPlan(
+            corpusBase: contextModel ? resources.appendingPathComponent("zhiyi-corpus.txt").path : nil,
+            corpusDirectory: contextModel ? learningDirectory?.appendingPathComponent("corpus").path : nil,
             dataDir: resources.path, packsDir: resources.appendingPathComponent("packs").path, layout: mode.layout, mask: packMask,
             packs: Shell.packTable.map { ($0.bit, $0.file) },
             modelPath: resources.appendingPathComponent("bigram.sjlm").path, tinyPath: resources.appendingPathComponent(Shell.tinyLMFile).path,
@@ -1839,6 +1841,7 @@ public final class Shell {
             case .packsFailed(let code, let kept): Log.shell.error("shanjie_engine_new_packs failed, code \(code); built with packs mask \(kept)")
             case .noPackBuildFailedToo(let code): Log.shell.error("shanjie_engine_new_packs failed, code \(code); the build without packs failed too")
             case .newFailed(let code): Log.shell.error("shanjie_engine_new failed, code \(code)")
+            case .loadCorpusFailed(let code): Log.shell.error("Context corpus unavailable or incomplete, code \(code)")
             case .loadLMFailed(let code): Log.shell.error("shanjie_engine_load_lm failed, code \(code)")
             case .loadTinyFailed(let code): Log.shell.error("shanjie_engine_load_tinylm failed, code \(code); no rerank")
             case .loadColloquialFailed(let code): Log.shell.error("shanjie_engine_load_colloquial failed, code \(code); rerank without the colloquial term")

@@ -20,6 +20,7 @@ fn engine(profile: Profile, learning: bool) -> (Slot, Engine) {
     )
     .unwrap();
     engine.set_forward_selection(true);
+    engine.load_context_corpus(&root.join("data/zhiyi-corpus.txt"), None).unwrap();
     engine.set_context_model(true);
     (guard, engine)
 }
@@ -750,7 +751,9 @@ fn pair_guard_rechecks_the_neighbor_even_when_readings_still_match() {
     highlight_tail(&mut e, 1, "半");
     e.key(Key::new(KeyKind::Enter)).unwrap();
     assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代半");
-    assert!(e.learner().records().iter().all(|r| r.word == "半"));
+    let records = e.learner().records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].word, "半");
 }
 
 #[test]

@@ -38,6 +38,7 @@ enum TestData {
         ("trigram.sjt3", "data/lm/trigram.sjt3"),  // trigram-core: the formal profile's table, loaded from beside the model
         ("trigram-chat.sjt3", "data/lm/trigram-chat.sjt3"),  // docs/spec/decoder.md §3.6: the chat profile's table; the engine loads both, a missing one only turns that profile's level off
         ("tinylm.sjtl", "data/lm/tinylm.sjtl"),
+        ("zhiyi-corpus.txt", "data/zhiyi-corpus.txt"),
         ("colloquial.sjlm", "data/lm/colloquial.sjlm"),  // docs/spec/semantic-rerank.md §4: the colloquial table the selftest requires
     ]
 
@@ -166,7 +167,12 @@ enum TestData {
                     """, file: file, line: line)
                 return nil
             }
-            try? FileManager.default.createSymbolicLink(at: dir.appendingPathComponent(f.name), withDestinationURL: src)
+            if f.name == "zhiyi-corpus.txt" {
+                do { try FileManager.default.copyItem(at: src, to: dir.appendingPathComponent(f.name)) }
+                catch { XCTFail("Missing corpus fixture", file: file, line: line); return nil }
+            } else {
+                try? FileManager.default.createSymbolicLink(at: dir.appendingPathComponent(f.name), withDestinationURL: src)
+            }
         }
         return dir
     }
