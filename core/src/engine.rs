@@ -7722,13 +7722,13 @@ mod sinit_tests {
 }
 
 /// docs/spec/english-mixed.md §4.4: the table of official writings, lower case -> the line. Two files, both compiled in: products,
-/// brands and abbreviations (`data/english-extra.txt`) and the English writings of the names layer
-/// (`data/lexicon/names-english.txt`, docs/spec/lexicon-and-packs.md §3). A lower case in both is an error like one twice in a file.
+/// brands and abbreviations (`core/data/english-extra.txt`) and the English writings of the names layer
+/// (`core/data/lexicon/names-english.txt`, docs/spec/lexicon-and-packs.md §3). A lower case in both is an error like one twice in a file.
 fn english_table() -> &'static HashMap<String, &'static str> {
     static TABLE: std::sync::OnceLock<HashMap<String, &'static str>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| english_table_of(&ENGLISH_FILES).expect("data/english-extra.txt and data/lexicon/names-english.txt"))
+    TABLE.get_or_init(|| english_table_of(&ENGLISH_FILES).expect("core/data/english-extra.txt and core/data/lexicon/names-english.txt"))
 }
-const ENGLISH_FILES: [&str; 2] = [include_str!("../../data/english-extra.txt"), include_str!("../../data/lexicon/names-english.txt")];
+const ENGLISH_FILES: [&str; 2] = [include_str!("../data/english-extra.txt"), include_str!("../data/lexicon/names-english.txt")];
 
 /// The table's rules: a line is `[A-Za-z]{3,32}` with an upper case letter (an all lower case line would change nothing), `#` lines and
 /// blank lines are skipped, and no two lines share a lower case.

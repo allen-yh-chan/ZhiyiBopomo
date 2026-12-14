@@ -18,6 +18,8 @@ pub mod lexbin;
 pub mod lm;
 pub mod mixed;
 mod mmap;
+#[cfg(unix)]
+mod unix;
 #[cfg(feature = "phase-timing")]
 pub mod phase;
 pub mod predict;

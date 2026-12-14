@@ -59,7 +59,7 @@ class ZhiyiBopomoTermsTests(unittest.TestCase):
         self.assertEqual(list(terms.extract(["甲乙丙1", "甲乙丙2", "甲乙丙3"])), ["乙丙\t0\n", "甲乙\t0\n"])
 
     def test_pinned_table_and_reading_counts(self):
-        table = (Path(__file__).resolve().parents[1] / "data/packs/zhiyi-bopomo-terms.tsv").read_bytes().replace(b"\r\n", b"\n")
+        table = (Path(__file__).resolve().parents[1] / "core/data/packs/zhiyi-bopomo-terms.tsv").read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(sha256(table).hexdigest(), "570e81e765ff20091c9426a87c8d0d261ffa4f8d414e85728d27a3a11d0f8258")
         for group, size in (("zhiyi-bopomo/workflow-80", 80), ("zhiyi-bopomo/clauses", 38)):
             _, rows = bench.read_rows(group, size)

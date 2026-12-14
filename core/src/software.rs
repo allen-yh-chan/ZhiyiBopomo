@@ -7,7 +7,7 @@ type Terms = HashMap<[char; 2], bool>;
 fn terms() -> &'static Terms {
     static TERMS: OnceLock<Terms> = OnceLock::new();
     TERMS.get_or_init(|| {
-        include_str!("../../data/packs/zhiyi-bopomo-terms.tsv")
+        include_str!("../data/packs/zhiyi-bopomo-terms.tsv")
             .lines()
             .map(|row| {
                 let (pair, strong) = row.split_once('\t').unwrap();
