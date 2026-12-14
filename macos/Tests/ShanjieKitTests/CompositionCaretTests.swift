@@ -24,14 +24,36 @@ final class CompositionCaretTests: XCTestCase {
     func testZhiyiBopomoCaretMeasuresMixedTextByGlyphs() throws {
         let font = try XCTUnwrap(NSFont.userFixedPitchFont(ofSize: 14))
         let pitch = font.maximumAdvancement.width
-        let text = "第一題，A1"
-        let positions = [0, 14, 28, 42, 56, 56 + pitch, 56 + 2 * pitch] as [CGFloat]
+        let text = "第A1題"
+        let positions = [0, 14, 14 + pitch, 14 + 2 * pitch, 28 + 2 * pitch] as [CGFloat]
         for (cursor, x) in positions.enumerated() {
             let frame = CompositionCaret.frame(text, cursor: cursor) { index in
                 NSRect(x: (40 + pitch * CGFloat(index)).rounded(), y: 60, width: 1, height: 18)
             }
             XCTAssertEqual(try XCTUnwrap(frame).midX, 40 + x, accuracy: 0.6)
         }
+    }
+
+    func testZhiyiBopomoCaretRejectsAmbiguousWidthsAndDrift() {
+        for (text, cursor, pitch, height) in [
+            ("第一題", 2, 14.0, 24.0), ("第一題", 1, 2.0, 18.0),
+            ("第一題第四題第五題", 8, 8.5, 19.0), ("中文AB中文CD中文", 9, 8.5, 19.0)
+        ] {
+            XCTAssertNil(CompositionCaret.frame(text, cursor: cursor) { index in
+                NSRect(x: 40 + CGFloat(index) * pitch, y: 60, width: 1, height: height)
+            })
+        }
+        XCTAssertNil(CompositionCaret.frame("甲", cursor: 0) { _ in XCTFail(); return .zero })
+        XCTAssertNil(CompositionCaret.frame("甲乙丙丁", cursor: 2) { index in
+            NSRect(x: [40, 50, 56, 64][index], y: 60, width: 1, height: 18)
+        })
+    }
+
+    func testZhiyiBopomoCaretStopsAfterReentrantDeactivation() throws {
+        let c = try composing()
+        c.client.onSelectionRead = { [weak c] in c?.session.deactivate() }
+        c.press(123)
+        XCTAssertNil(c.client.caretPosition)
     }
 
     func testZhiyiBopomoCaretLeavesNormalGlyphsAndWrappedLinesAlone() {

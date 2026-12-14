@@ -6,7 +6,7 @@ package enum CompositionCaret {
     package static func frame(_ text: String, cursor: Int, rectAt: (Int) -> NSRect) -> NSRect? {
         guard !text.isEmpty, cursor >= 0,
               let offset = text.utf16.index(text.utf16.startIndex, offsetBy: cursor, limitedBy: text.utf16.endIndex),
-              String.Index(offset, within: text) != nil else { return nil }
+              let boundary = String.Index(offset, within: text) else { return nil }
 
         let last = text.index(before: text.endIndex).utf16Offset(in: text)
         guard last > 0 else { return nil }
@@ -25,10 +25,14 @@ package enum CompositionCaret {
         guard valid(firstRect), valid(lastRect), firstRect.minY == a.minY, lastRect.minY == a.minY,
               firstRect.height == a.height, lastRect.height == a.height else { return nil }
         let pitch = (lastRect.minX - firstRect.minX) / CGFloat(last)
-        guard pitch >= 3, pitch < a.height * 0.65,
+        guard pitch >= 3, pitch <= a.height / 2,
               abs(a.minX - firstRect.minX - pitch * CGFloat(start)) <= 1,
               abs(b.minX - firstRect.minX - pitch * CGFloat(start + 1)) <= 1,
               let advance = shapedAdvance(text, cursor: cursor, pitch: pitch) else { return nil }
+        // The host may draw marked text with a shaped font or snap wide glyphs to
+        // two cells. Stop before the two predictions differ by half a wide cell.
+        let cells = text[..<boundary].reduce(0) { $0 + ($1.isASCII ? 1 : 2) }
+        guard abs(advance - CGFloat(cells) * pitch) < pitch else { return nil }
         return bar(firstRect.minX + advance, a)
     }
 
