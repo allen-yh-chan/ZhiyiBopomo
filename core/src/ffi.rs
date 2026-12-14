@@ -2557,6 +2557,37 @@ mod tests {
     }
 
     #[test]
+    fn context_corpus_through_the_c_abi() {
+        if !is_child("context_corpus_through_the_c_abi") {
+            let (ok, out, _) = run_child("context_corpus_through_the_c_abi", false);
+            assert!(ok && out.contains("1 passed"), "context corpus child failed");
+            return;
+        }
+        let dir = tiny_dir("corpus", "ㄋㄧˇ 你 -1.0\n".as_bytes());
+        let e = new_engine(&dir, 0);
+        let file = dir.join("base.txt");
+        let base = cpath(&file);
+        let bad = CString::new(vec![0xff]).unwrap();
+        let extra = cpath(&dir.join("corpus"));
+        // SAFETY: the test owns the engine and every C string for all calls.
+        unsafe {
+            assert_eq!(shanjie_engine_load_context_corpus(ptr::null_mut(), base.as_ptr(), ptr::null()), 1);
+            assert_eq!(shanjie_engine_load_context_corpus(e, ptr::null(), ptr::null()), 1);
+            assert_eq!(shanjie_engine_load_context_corpus(e, bad.as_ptr(), ptr::null()), 2);
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), bad.as_ptr()), 2);
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), ptr::null()), 3);
+            std::fs::write(&file, "你好").unwrap();
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), ptr::null()), 0);
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), extra.as_ptr()), 0);
+            std::fs::create_dir(dir.join("corpus")).unwrap();
+            std::fs::write(dir.join("corpus/bad.txt"), [0xff]).unwrap();
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), extra.as_ptr()), 3);
+            shanjie_engine_free(e);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn forward_selection_through_the_c_abi() {
         if !is_child("forward_selection_through_the_c_abi") {
             let (ok, out, _) = run_child("forward_selection_through_the_c_abi", false);

@@ -147,6 +147,10 @@ mod tests {
         assert_eq!(new.four, reloaded.four);
         assert_eq!(new.skip, reloaded.skip);
         assert!(cache::read(&cache, &[0; 32]).is_none());
+        let mut tampered = bytes.clone();
+        tampered[40] ^= 1;
+        fs::write(&cache, &tampered).unwrap();
+        assert!(cache::read(&cache, &digest).is_none());
         drop(new);
         fs::write(&cache, b"incomplete").unwrap();
         assert!(load_pack().0.pairs.contains_key(&['甲', '乙']));
@@ -164,6 +168,24 @@ mod tests {
             let (m, err) = load_pack();
             assert!(err && m.pairs.is_empty());
         }
+        // Count files independently of size. A bad last file invalidates the
+        // whole extension set, including the valid pair from the first file.
+        fs::write(&path, "甲乙五\n甲乙六\n甲乙七").unwrap();
+        for i in 1..MAX_FILES {
+            fs::write(dir.join(format!("z{i}.txt")), "甲乙一").unwrap();
+        }
+        let (at_limit, degraded) = load_pack();
+        assert!(!degraded && at_limit.pairs.contains_key(&['甲', '乙']));
+        fs::write(dir.join("z-extra.txt"), "甲乙一").unwrap();
+        assert!(load_pack().1);
+        fs::write(dir.join("z1.txt"), [0xff]).unwrap();
+        fs::remove_file(dir.join("z-extra.txt")).unwrap();
+        let (fallback, degraded) = load_pack();
+        assert!(degraded && fallback.pairs.is_empty());
+        let exact = "a".repeat(MAX_LINE);
+        fs::write(&path, &exact).unwrap();
+        assert!(read_text(&path, MAX_LINE).is_ok());
+        assert!(read_text(&path, MAX_LINE - 1).is_err());
         fs::remove_dir_all(root).unwrap();
         assert!(load(&base, None).is_err());
     }
