@@ -44,5 +44,5 @@ def build(source):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("usage: python3 tools/zhiyi_bopomo_terms.py main.i18n.json > data/packs/zhiyi-bopomo-terms.tsv")
+        sys.exit("usage: python3 tools/zhiyi_bopomo_terms.py main.i18n.json > core/data/packs/zhiyi-bopomo-terms.tsv")
     sys.stdout.buffer.write(build(sys.argv[1]).encode("utf-8"))

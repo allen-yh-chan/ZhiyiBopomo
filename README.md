@@ -74,6 +74,7 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 - **選字**　使用本機詞庫、語言模型與選字記憶。供應前文的欄位可協助判斷語境，密碼欄位或限制讀取的 App 無法提供相同效果。詳見[選字評測與誤選案例](eval/zhiyi-bopomo/README.md)。
 - **隱私**　輸入內容不會送到遠端模型。回報問題時請使用去識別化的例句，不要附上個人學習檔。
+- **[Zhiyi Core](core/README.md)**　可單獨建置的 Rust 選字引擎，含最小範例與跨平台驗證步驟。iOS 和 Android 仍待鍵盤介面整合。
 - **Windows**　共用 Rust 核心，知意的 Windows 輸入法尚未發行。詳見[Windows 驗證與發布前準備](ZhiyiBopomo.md#windows-與後續發布)。
 
 ## 來源與授權

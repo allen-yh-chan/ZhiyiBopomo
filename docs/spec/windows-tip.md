@@ -51,7 +51,7 @@
 
 ### 2.3 小模型與其他檔案讀取
 
-- `core/src/mmap.rs`：`O_NONBLOCK` 與它的使用只在 `cfg(unix)`（Linux 0o4000，其他 Unix 0x0004）。會意模型在 Windows 與其他平台一樣映射（§2.2），不再整檔讀進記憶體；int8 矩陣不展開，可攜路徑每次只還原幾列到至多 128 KiB 的堆積暫存（`docs/spec/semantic-rerank.md` §2.4），結果和展開時逐位元相同，所以 Linux 對 Windows 的 rowstats 逐位元組比對不變。
+- `core/src/mmap.rs`：`O_NONBLOCK` 與它的使用只在 `cfg(unix)`（常數集中於 `core/src/unix.rs`，Linux 與 Android 使用 0o4000，Apple 使用 0x0004）。會意模型在 Windows 與其他平台一樣映射（§2.2），不再整檔讀進記憶體；int8 矩陣不展開，可攜路徑每次只還原幾列到至多 128 KiB 的堆積暫存（`docs/spec/semantic-rerank.md` §2.4），結果和展開時逐位元相同，所以 Linux 對 Windows 的 rowstats 逐位元組比對不變。
 - Accelerate 只在 Apple 平台（macOS；iOS 在 CI 只檢查編譯，測試只在本機模擬器跑）；Windows 與 Linux 一樣走 Plain 路徑（x86-64 上依執行期偵測用 AVX2 或 AVX-512F 的核心函式，結果和純量逐位元相同；`docs/spec/semantic-rerank.md` §2.4）。
 
 ### 2.4 當地日期
