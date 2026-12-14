@@ -668,6 +668,39 @@ final class DiagLogTests: XCTestCase {
         XCTAssertEqual(routes(shell), ["route com.example.A pending", "route com.example.A unseen"])
     }
 
+    func testRouteKeepsTheNestedKeyResult() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.session.activate()
+        shell.idleClock = { [unowned shell, unowned a] in
+            shell.idleClock = { 101 }
+            XCTAssertFalse(a.session.handle(Keys.event(19, flags: .capsLock)))
+            return 100
+        }
+        typeKey(a, "2")
+        XCTAssertEqual(a.client.marked, "ㄉ")
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A caps"])
+    }
+
+    func testRouteDropsInFlightResultWhenSecureInputIsObserved() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.session.activate()
+        shell.idleClock = { [unowned self, unowned a] in
+            self.secure = true
+            self.mods(a, 1)
+            self.secure = false
+            return 100
+        }
+        typeKey(a, "2")
+        a.session.deactivate()
+        XCTAssertTrue(routes(shell).isEmpty)
+        a.session.activate()
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A unseen"])
+    }
+
     func testRouteDropsSecureAndClearedIntervals() {
         let shell = flagsShell(shiftToggle: false)
         let a = Controller(shell, bundle: "com.example.A")

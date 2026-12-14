@@ -833,7 +833,8 @@ public final class Shell {
         flagsObserve()
     }
 
-    /// `session` was deactivated: ends its interval, if it has one, and gives what to record: `nil` for no interval, a void one, the
+    /// On deactivation, close the interval and record its route if valid, independently of the Shift toggle.
+    /// Returns the modifier delivery for the caller to log, or `nil` for no interval, a void one, the
     /// log or the Shift toggle off, or a system count that did not move.
     func flagsEnd(_ session: Session, bundle: String) -> DiagLog.Delivery? {
         flagsObserve()
