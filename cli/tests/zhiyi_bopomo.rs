@@ -727,6 +727,63 @@ fn selecting_the_unchanged_neighbor_does_not_broaden_the_preference() {
 }
 
 #[test]
+fn pair_guard_discards_a_changed_neighbor_without_teaching_a_single() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_left_context("還有哪些");
+    assert_eq!(type_reading(&mut e, "ㄉㄞˋ ㄅㄢˋ").preedit, "待辦");
+    highlight_tail(&mut e, 2, "代");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.key(Key::new(KeyKind::End)).unwrap();
+    e.key(Key::new(KeyKind::Backspace)).unwrap();
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代");
+    assert!(e.learner().records().is_empty());
+}
+
+#[test]
+fn pair_guard_rechecks_the_neighbor_even_when_readings_still_match() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_left_context("還有哪些");
+    assert_eq!(type_reading(&mut e, "ㄉㄞˋ ㄅㄢˋ").preedit, "待辦");
+    highlight_tail(&mut e, 2, "代");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.key(Key::new(KeyKind::End)).unwrap();
+    highlight_tail(&mut e, 1, "半");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "代半");
+    assert!(e.learner().records().iter().all(|r| r.word == "半"));
+}
+
+#[test]
+fn pair_guard_reverting_to_original_before_commit_teaches_nothing() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_left_context("還有哪些");
+    assert_eq!(type_reading(&mut e, "ㄉㄞˋ ㄅㄢˋ").preedit, "待辦");
+    for word in ["代", "待"] {
+        e.key(Key::new(KeyKind::End)).unwrap();
+        highlight_tail(&mut e, 2, word);
+        e.key(Key::new(KeyKind::Enter)).unwrap();
+    }
+    assert_eq!(e.key(Key::new(KeyKind::Enter)).unwrap().commit, "待辦");
+    assert!(e.learner().records().is_empty());
+}
+
+#[test]
+fn pair_guard_without_forward_selection_skips_the_learned_pool() {
+    let (_guard, mut e) = engine(Profile::Chat, true);
+    e.set_english(true).unwrap();
+    e.set_english_overwrite(false).unwrap();
+    let reading = "ㄇㄟˊ ㄩˇ ㄐㄧㄢ ㄖㄥˊ ㄉㄞˋ ㄐㄧˇ ㄈㄣ ㄓˋ ㄑㄧˋ";
+    assert_eq!(type_reading(&mut e, reading).preedit, "眉宇間仍帶幾分志氣");
+    highlight_tail(&mut e, 2, "稚");
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.key(Key::new(KeyKind::Enter)).unwrap();
+    e.set_forward_selection(false);
+    let result = type_reading(&mut e, reading);
+    assert!(result.preedit.ends_with("稚氣"));
+    assert_eq!(e.guard_skips(), 1);
+}
+
+#[test]
 fn repicking_the_original_character_keeps_the_original_pair_boundary() {
     let (_guard, mut e) = engine(Profile::Chat, true);
     e.set_left_context("還有哪些");
