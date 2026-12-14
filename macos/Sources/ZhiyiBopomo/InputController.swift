@@ -136,7 +136,7 @@ final class ClientAdapter: TextClient {
     private var caretPanel: CaretPanel?
     private var caretRequest = 0
 
-    func showCompositionCaret(_ text: String?, cursor: Int) {
+    func showCompositionCaret(_ text: String?, cursor: Int, selectionAtEnd: Bool) {
         // A synchronous IMK query can reenter this controller, including a focus change.
         caretRequest &+= 1
         let request = caretRequest
@@ -144,7 +144,7 @@ final class ClientAdapter: TextClient {
             caretPanel?.hide()
             return
         }
-        let frame = CompositionCaret.frame(text, cursor: cursor) { index in
+        let frame = CompositionCaret.frame(text, cursor: cursor, selectionAtEnd: selectionAtEnd) { index in
             var rect = NSRect.zero
             _ = client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect)
             return rect

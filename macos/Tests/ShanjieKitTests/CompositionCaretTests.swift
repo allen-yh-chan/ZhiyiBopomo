@@ -24,13 +24,28 @@ final class CompositionCaretTests: XCTestCase {
     func testZhiyiBopomoCaretMeasuresMixedTextByGlyphs() throws {
         let font = try XCTUnwrap(NSFont.userFixedPitchFont(ofSize: 14))
         let pitch = font.maximumAdvancement.width
-        let text = "第A1題"
-        let positions = [0, 14, 14 + pitch, 14 + 2 * pitch, 28 + 2 * pitch] as [CGFloat]
+        let text = "第一題，A1"
+        let positions = [0, 14, 28, 42, 56, 56 + pitch, 56 + 2 * pitch] as [CGFloat]
         for (cursor, x) in positions.enumerated() {
-            let frame = CompositionCaret.frame(text, cursor: cursor) { index in
+            let frame = CompositionCaret.frame(text, cursor: cursor, selectionAtEnd: true) { index in
                 NSRect(x: (40 + pitch * CGFloat(index)).rounded(), y: 60, width: 1, height: 18)
             }
             XCTAssertEqual(try XCTUnwrap(frame).midX, 40 + x, accuracy: 0.6)
+        }
+    }
+
+    func testZhiyiBopomoCaretTracksShapedGridAtTwoFontSizes() throws {
+        for size: CGFloat in [14, 16] {
+            let font = try XCTUnwrap(NSFont(name: "Menlo", size: size))
+            let pitch = font.maximumAdvancement.width
+            let height = ceil(font.ascender - font.descender + font.leading)
+            let text = "第一題第四題第五題"
+            for cursor in 0...text.count {
+                let frame = CompositionCaret.frame(text, cursor: cursor, selectionAtEnd: true) { index in
+                    NSRect(x: 40 + CGFloat(index) * pitch, y: 60, width: 1, height: height)
+                }
+                XCTAssertEqual(try XCTUnwrap(frame).midX, 40 + CGFloat(cursor) * size, accuracy: 0.6)
+            }
         }
     }
 
@@ -51,15 +66,25 @@ final class CompositionCaretTests: XCTestCase {
 
     func testZhiyiBopomoCaretStopsAfterReentrantDeactivation() throws {
         let c = try composing()
-        c.client.onSelectionRead = { [weak c] in c?.session.deactivate() }
         c.press(123)
+        XCTAssertEqual(c.client.caretPosition, 2)
+        var called = false
+        c.client.onSelectionRead = { [weak c] in
+            called = true
+            c?.session.deactivate()
+        }
+        c.press(123)
+        XCTAssertTrue(called)
         XCTAssertNil(c.client.caretPosition)
     }
 
     func testZhiyiBopomoCaretLeavesNormalGlyphsAndWrappedLinesAlone() {
         for cursor in 0...3 {
+            XCTAssertNil(CompositionCaret.frame("第一題", cursor: cursor, selectionAtEnd: true) { index in
+                NSRect(x: 40 + CGFloat(index) * 14, y: 60, width: 1, height: 24)
+            })
             for width: CGFloat in [8, 12, 16] {
-                XCTAssertNil(CompositionCaret.frame("第一題", cursor: cursor) { index in
+                XCTAssertNil(CompositionCaret.frame("第一題", cursor: cursor, selectionAtEnd: true) { index in
                     NSRect(x: 40 + CGFloat(index) * width, y: 60, width: width, height: 18)
                 })
             }
@@ -96,6 +121,7 @@ final class CompositionCaretTests: XCTestCase {
         for (key, index) in [(123, 2), (123, 1), (123, 0), (124, 1), (124, 2), (124, 3)] {
             c.press(UInt16(key))
             XCTAssertEqual(c.client.caretPosition, index)
+            XCTAssertTrue(c.client.caretAtEndHint)
             XCTAssertEqual(c.client.marked, original)
             XCTAssertTrue(c.client.text.isEmpty)
         }
@@ -134,6 +160,7 @@ final class CompositionCaretTests: XCTestCase {
         c.client.selectedOverride = NSRange(location: NSNotFound, length: 0)
         c.press(124)
         XCTAssertNotNil(c.client.caretPosition)
+        XCTAssertFalse(c.client.caretAtEndHint)
         XCTAssertEqual(c.client.requested, before)
     }
 

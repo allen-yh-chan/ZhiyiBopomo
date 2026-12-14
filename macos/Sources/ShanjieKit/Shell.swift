@@ -30,7 +30,7 @@ public protocol TextClient: AnyObject {
     /// lineHeightRectangle:)` in the app), `nil` if the client reports none.
     func caretRect() -> NSRect?
     /// Display only. A nil string removes the panel without querying the host.
-    func showCompositionCaret(_ text: String?, cursor: Int)
+    func showCompositionCaret(_ text: String?, cursor: Int, selectionAtEnd: Bool)
     /// docs/spec/macos-shell.md §2.3, §8.1: the light or dark appearance of the view being typed into, `nil` if unknown.
     var appearance: NSAppearance? { get }
 }
@@ -2191,9 +2191,14 @@ public final class Session {
         let length = marked.text.utf16.count
         let valid = range.location != NSNotFound && range.location >= 0 && range.length == length
         // A client pinned to the end also appears correct on the last right arrow.
-        if valid && !(caretVisible && marked.cursor == length) {
+        var selectionAtEnd = false
+        if valid {
             let selection = client.selectedRange()
-            if selection.length == 0, selection.location != NSNotFound, selection.location >= range.location,
+            // A composition-only coordinate space can report the end even after
+            // an interior move. This is a hint, never proof of the host font.
+            selectionAtEnd = range.location == 0 && selection == NSRange(location: length, length: 0)
+            if !(caretVisible && marked.cursor == length),
+               selection.length == 0, selection.location != NSNotFound, selection.location >= range.location,
                selection.location - range.location == marked.cursor {
                 hideCompositionCaret()
                 return
@@ -2206,7 +2211,7 @@ public final class Session {
             return
         }
         caretVisible = true
-        client.showCompositionCaret(marked.text, cursor: marked.cursor)
+        client.showCompositionCaret(marked.text, cursor: marked.cursor, selectionAtEnd: selectionAtEnd)
     }
 
     private func dispatch(_ event: NSEvent?, bypass: inout DiagLog.Route) -> Bool {
@@ -2882,7 +2887,7 @@ public final class Session {
     private func hideCompositionCaret() {
         guard caretVisible else { return }
         caretVisible = false
-        client.showCompositionCaret(nil, cursor: 0)
+        client.showCompositionCaret(nil, cursor: 0, selectionAtEnd: false)
     }
 
     private func clearMarkedText() {

@@ -34,7 +34,7 @@ final class TrialDocument: ObservableObject, TextClient, CandidatePanel, Learnin
     }
 
     // CompositionText already paints its own caret, including at the end of the line.
-    func showCompositionCaret(_ text: String?, cursor: Int) {}
+    func showCompositionCaret(_ text: String?, cursor: Int, selectionAtEnd: Bool) {}
 
     func selectedRange() -> NSRange {
         NSRange(location: committed.utf16.count + cursor, length: 0)

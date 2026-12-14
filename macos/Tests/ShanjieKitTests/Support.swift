@@ -205,7 +205,11 @@ final class FakeClient: TextClient {
     /// after `before + text`.
     var before = ""
     var caretPosition: Int?
-    func showCompositionCaret(_ text: String?, cursor: Int) { caretPosition = text == nil ? nil : cursor }
+    var caretAtEndHint = false
+    func showCompositionCaret(_ text: String?, cursor: Int, selectionAtEnd: Bool) {
+        caretPosition = text == nil ? nil : cursor
+        caretAtEndHint = selectionAtEnd
+    }
     var onSelectionRead: (() -> Void)?
     /// Overrides for the left-context tests: no insertion point, or marked text left over.
     var selectedOverride: NSRange?
