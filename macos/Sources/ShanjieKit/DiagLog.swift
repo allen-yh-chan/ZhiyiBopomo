@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 
 /// Where the 記錄偶發問題的診斷資料 switch is kept (docs/spec/macos-shell.md §13): `nil` means never chosen, which is on.
@@ -22,11 +23,16 @@ public protocol DiagPasteboard: AnyObject {
 
 extension NSPasteboard: DiagPasteboard {}
 
-/// docs/spec/macos-shell.md §13: the diagnostic log of the Shift toggle, kept in this process's memory only. No file, no
+/// docs/spec/macos-shell.md §13: the diagnostic log of input sessions, kept in this process's memory only. No file, no
 /// `Logger`, no `print`: it leaves the process only through `copy(_:to:)`, which the user starts after seeing the text.
 /// Every field is an enum, a Bool or a cleaned bundle ID (`clean(_:)`); nothing typed is ever recorded.
 @MainActor
 public final class DiagLog {
+    /// One final outcome per activation. No count, key identity or key timestamp.
+    public enum Route: String {
+        case unseen, pending, unavailable, handled, ascii, caps, passed
+    }
+
     public enum Event: Equatable {
         /// A Shift release that `ShiftTap` decided on; `right` is keyCode 60.
         case shift(right: Bool, outcome: ShiftTap.Outcome)
@@ -35,6 +41,7 @@ public final class DiagLog {
         case deactivate(bundle: String, owner: Bool, english: Bool)
         case owner(bundle: String)
         case ascii(bundle: String, english: Bool)
+        case route(bundle: String, outcome: Route)
         /// docs/spec/macos-shell.md §13.1: over one session interval, whether the modifier events the system counted reached this process.
         case flags(bundle: String, delivery: Delivery)
 
@@ -48,6 +55,7 @@ public final class DiagLog {
             case .deactivate(let b, let o, let en): return "deactivate \(b) \(own(o)) \(lang(en))"
             case .owner(let b): return "owner \(b)"
             case .ascii(let b, let en): return "ascii \(b) \(lang(en))"
+            case .route(let b, let outcome): return "route \(b) \(outcome.rawValue)"
             case .flags(let b, let d): return "flags \(b) \(d.rawValue)"
             }
         }

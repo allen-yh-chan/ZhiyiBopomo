@@ -792,6 +792,17 @@ public final class Shell {
         let system: UInt32
         let seen: UInt32
         var void: Bool
+        var route: RouteSample? = RouteSample()
+    }
+
+    // The handle callback can reenter IMK. Keep its result tied to the interval
+    // that received it, even when a client call ends or invalidates that interval.
+    fileprivate final class RouteSample {
+        var last: DiagLog.Route = .unseen
+    }
+
+    fileprivate func routeSample(for session: Session) -> RouteSample? {
+        flagsIntervals.first { $0.session === session }?.route
     }
 
     /// Called first by every `Session.handle`.
@@ -805,7 +816,12 @@ public final class Shell {
     private func flagsObserve() {
         guard !flagsIntervals.isEmpty else { return }
         guard diag.enabled else { flagsIntervals = []; return }
-        if isSecureInput() { for i in flagsIntervals.indices { flagsIntervals[i].void = true } }
+        if isSecureInput() {
+            for i in flagsIntervals.indices {
+                flagsIntervals[i].void = true
+                flagsIntervals[i].route = nil
+            }
+        }
     }
 
     /// `session` was activated: its interval starts here unless it already has one (a second activate keeps the first start).
@@ -817,12 +833,16 @@ public final class Shell {
         flagsObserve()
     }
 
-    /// `session` was deactivated: ends its interval, if it has one, and gives what to record: `nil` for no interval, a void one, the
+    /// On deactivation, close the interval and record its route if valid, independently of the Shift toggle.
+    /// Returns the modifier delivery for the caller to log, or `nil` for no interval, a void one, the
     /// log or the Shift toggle off, or a system count that did not move.
-    func flagsEnd(_ session: Session) -> DiagLog.Delivery? {
+    func flagsEnd(_ session: Session, bundle: String) -> DiagLog.Delivery? {
         flagsObserve()
         guard let i = flagsIntervals.firstIndex(where: { $0.session === session }) else { return nil }
         let start = flagsIntervals.remove(at: i)
+        if let outcome = start.route?.last {
+            diag.record(.route(bundle: bundle, outcome: outcome))
+        }
         guard !start.void, shiftToggleOn else { return nil }
         return DiagLog.delivery(system: flagsCounter() &- start.system, seen: flagsSeen &- start.seen)
     }
@@ -2139,7 +2159,21 @@ public final class Session {
     /// Returns whether the key was consumed. `event` is nil when IMK passes nil.
     public func handle(_ event: NSEvent?) -> Bool {
         shell.flagsHandle(event)  // docs/spec/macos-shell.md §13.1: counted before anything can return, with no engine and with the Shift toggle off too
-        guard shell.engine != nil else { return false }
+        let sample = event?.type == .keyDown ? shell.routeSample(for: self) : nil
+        sample?.last = .pending
+        var bypass: DiagLog.Route = .passed
+        let handled = dispatch(event, bypass: &bypass)
+        if let sample, sample.last == .pending {
+            sample.last = handled ? .handled : bypass
+        }
+        return handled
+    }
+
+    private func dispatch(_ event: NSEvent?, bypass: inout DiagLog.Route) -> Bool {
+        guard shell.engine != nil else {
+            bypass = .unavailable
+            return false
+        }
         if let event, event.type == .flagsChanged { return handleFlags(event) }
         guard event == nil || event?.type == .keyDown else { return false }
         // docs/spec/english-mixed.md §10.3: the key is handled as usual first; the window (when armed) shows after it.
@@ -2172,7 +2206,10 @@ public final class Session {
         // Rule 1o there (docs/spec/keys-and-composition.md §9.2): Option with a key of the main block types the character the key gives without Option, as Apple
         // Zhuyin's half-width mode does (measured 2026-11-20); the shell sends it itself and eats the key.
         if shell.engineAscii && !shell.composing {
-            if let event, !event.modifierFlags.contains(.option) { return asciiSpacing(event) }
+            if let event, !event.modifierFlags.contains(.option) {
+                bypass = .ascii
+                return asciiSpacing(event)
+            }
             guard let event, event.modifierFlags.contains(.option), let key = Self.asciiKey(event), let c = UnicodeScalar(key.ch) else {
                 spacingPrev = nil  // an Option key that passes on (Option+Backspace, Option+arrow) may change the text before the cursor
                 return false
@@ -2201,6 +2238,7 @@ public final class Session {
         // docs/spec/keys-and-composition.md §7.3: after claim/applyProfile/syncAscii (a profile change would stale the job), right before
         // the Enter reaches the core, the shown composition catches up with the rerank that is running for it, within the limit.
         if key.kind == KeyMap.enter { shell.waitForRerank(session: self) }
+        if event.modifierFlags.contains(.capsLock) { bypass = .caps }
         return send(key)
     }
 
@@ -2353,7 +2391,7 @@ public final class Session {
         // docs/spec/macos-shell.md §13.1: no bundle read here; the one this session last read.
         let left = DiagLog.Event.deactivate(bundle: DiagLog.clean(bundle), owner: shell.owner === self, english: shell.engineAscii)
         // `flags` right after the deactivate line, at the same moment and with the same bundle; any session, owner or not.
-        if let delivery = shell.flagsEnd(self) {
+        if let delivery = shell.flagsEnd(self, bundle: DiagLog.clean(bundle)) {
             shell.diag.record(left, .flags(bundle: DiagLog.clean(bundle), delivery: delivery))
         } else {
             shell.diag.record(left)
