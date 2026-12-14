@@ -268,6 +268,22 @@ pub struct RerankResult {
     choices: Vec<Choice>,
 }
 
+/// When the same continuation supports competing single-character starts,
+/// score this clause on its own. Keep the original history for later stretches.
+fn ambiguous_head(paths: &[Vec<JobWord>], view: &[usize], masked: &[bool]) -> bool {
+    let single = |w: &JobWord| w.3 == 1 && is_single(&w.0) && w.0.starts_with(is_han);
+    let Some((head, tail)) = paths[view[0]].split_first() else { return false };
+    if masked[0] || !single(head) || tail.iter().map(|w| w.3).sum::<usize>() < 2 {
+        return false;
+    }
+    view.iter().zip(masked).skip(1).any(|(&i, &blocked)| {
+        !blocked && paths[i].split_first().is_some_and(|(other, rest)| {
+            single(other) && other.0 != head.0
+                && tail.iter().map(|w| (&w.0, w.3)).eq(rest.iter().map(|w| (&w.0, w.3)))
+        })
+    })
+}
+
 impl RerankJob {
     /// docs/spec/semantic-rerank.md §6.3: `TinyLm::rerank` on every stretch in order; a candidate longer than the model's context keeps the first.
     /// A stretch's context key is `context_key` of the left context and the text before it as it will be shown,
@@ -294,7 +310,10 @@ impl RerankJob {
                 let masked: Vec<bool> = view.iter().map(|&i| s.masked.get(i).copied().unwrap_or(false)).collect();
                 let cands: Vec<&str> = view.iter().map(|&i| surfaces[i].as_str()).collect();
                 // The key of a boundary-format model depends on the longest candidate the rerank scores (docs/spec/semantic-rerank.md §5.2).
-                let context = if s.local_context { "" } else { &before };
+                let unassisted = s.first_choice && s.bonus.iter().all(|&v| v == 0.0);
+                let restart = unassisted && before.ends_with(crate::context::clause_boundary)
+                    && ambiguous_head(&s.paths, &view, &masked);
+                let context = if s.local_context || restart { "" } else { &before };
                 let key = self.model.key_for_len(context, cands.iter().take(TOPK).map(|c| c.chars().count()).max().unwrap_or(0));
                 let learn = Learning { layer: s.layer, b: b.clone(), scale: self.eps_sinit };
                 let alpha = if self.colloquial.is_some() { colloquial::cell(self.level).0 } else { self.params.0 };
@@ -303,7 +322,7 @@ impl RerankJob {
                         let words: Vec<Vec<&str>> = view.iter().map(|&i| s.paths[i].iter().map(|w| w.0.as_str()).collect()).collect();
                         let result = self.model.rerank_colloquial(&ng, &cands, &words, &key, co, self.level, &masked, &learn);
                         result.map(|(mut pick, ll)| {
-                            if let Some(scores) = ll.as_ref().filter(|_| s.first_choice && s.bonus.iter().all(|&v| v == 0.0)) {
+                            if let Some(scores) = ll.as_ref().filter(|_| unassisted) {
                                 pick = crate::context::contextual_pick(&words, scores, &masked, pick, &key);
                             }
                             if let Some(scores) = ll.as_ref().filter(|_| s.learned_pair && pick != 0) {
@@ -7722,13 +7741,13 @@ mod sinit_tests {
 }
 
 /// docs/spec/english-mixed.md §4.4: the table of official writings, lower case -> the line. Two files, both compiled in: products,
-/// brands and abbreviations (`data/english-extra.txt`) and the English writings of the names layer
-/// (`data/lexicon/names-english.txt`, docs/spec/lexicon-and-packs.md §3). A lower case in both is an error like one twice in a file.
+/// brands and abbreviations (`core/data/english-extra.txt`) and the English writings of the names layer
+/// (`core/data/lexicon/names-english.txt`, docs/spec/lexicon-and-packs.md §3). A lower case in both is an error like one twice in a file.
 fn english_table() -> &'static HashMap<String, &'static str> {
     static TABLE: std::sync::OnceLock<HashMap<String, &'static str>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| english_table_of(&ENGLISH_FILES).expect("data/english-extra.txt and data/lexicon/names-english.txt"))
+    TABLE.get_or_init(|| english_table_of(&ENGLISH_FILES).expect("core/data/english-extra.txt and core/data/lexicon/names-english.txt"))
 }
-const ENGLISH_FILES: [&str; 2] = [include_str!("../../data/english-extra.txt"), include_str!("../../data/lexicon/names-english.txt")];
+const ENGLISH_FILES: [&str; 2] = [include_str!("../data/english-extra.txt"), include_str!("../data/lexicon/names-english.txt")];
 
 /// The table's rules: a line is `[A-Za-z]{3,32}` with an upper case letter (an all lower case line would change nothing), `#` lines and
 /// blank lines are skipped, and no two lines share a lower case.
@@ -7873,6 +7892,27 @@ mod shared_fields {
 mod pool_recur_tests {
     use super::*;
     use crate::lm::EPS_SINIT_FINE;
+
+    #[test]
+    fn clause_heads_need_an_unmasked_match_with_the_same_continuation() {
+        let path = |words: &[&str]| -> Vec<JobWord> {
+            words.iter().map(|w| (w.to_string(), 0.0, 0.0, w.chars().count(), false, false)).collect()
+        };
+        let paths = [
+            path(&["再", "確認"]),
+            path(&["在", "確認"]),
+            path(&["再", "確", "認"]),
+            path(&["在", "卻", "認"]),
+            path(&["再", "看"]),
+            path(&["在", "看"]),
+            path(&["再確", "認"]),
+        ];
+        assert!(ambiguous_head(&paths, &[1, 0], &[false, false]));
+        assert!(!ambiguous_head(&paths, &[1, 0], &[false, true]));
+        for view in [[1, 2], [0, 3], [4, 5], [6, 1]] {
+            assert!(!ambiguous_head(&paths, &view, &[false, false]));
+        }
+    }
 
     #[test]
     fn shared_edits_must_be_complete_and_separate() {

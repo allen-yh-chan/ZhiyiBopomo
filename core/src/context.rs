@@ -7,7 +7,7 @@ pub(crate) mod corpus;
 
 const WINDOW: usize = 12;
 
-fn clause_boundary(c: char) -> bool {
+pub(crate) fn clause_boundary(c: char) -> bool {
     matches!(
         c,
         '，' | ',' | '。' | '；' | ';' | '：' | ':' | '！' | '!' | '？' | '?' | '\n'

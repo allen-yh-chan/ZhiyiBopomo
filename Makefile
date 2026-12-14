@@ -120,12 +120,15 @@ test-swift-timing: rust
 # `make bundle BUNDLE_ID=com.nyanako.inputmethod.shanjie` (scripts/build-app.sh reads BUNDLE_ID and OUT_DIR from the
 # environment; make exports command-line variables to it). Both are sandboxed: build only, do not run them locally until a sandbox test
 # has verified that a build without a migration list moves no data (docs/spec/install-and-update.md §2.6).
-.PHONY: zhiyi-bopomo zhiyi-bopomo-check zhiyi-bopomo-install
+.PHONY: zhiyi-bopomo zhiyi-bopomo-check zhiyi-bopomo-install zhiyi-core-check
 ZHIYI_BOPOMO_ID := org.zhiyibopomo.inputmethod.zhiyi
 ZHIYI_APP_NAME := 知意注音.app
 ZHIYI_BOPOMO_APP := build/$(ZHIYI_APP_NAME)
 ZHIYI_INSTALL_COMMAND := build/安裝知意注音.command
 TRIAL_APP := build/知意注音試打.app
+
+zhiyi-core-check:
+	python3 scripts/check-zhiyi-core.py
 
 zhiyi-bopomo:
 	$(MAKE) bundle BUNDLE_ID=$(ZHIYI_BOPOMO_ID) OUT_DIR=build

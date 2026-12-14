@@ -81,7 +81,7 @@
 ```sh
 mkdir -p build
 curl -fsSL https://raw.githubusercontent.com/microsoft/vscode-loc/c5fead91906ffa561c9d217230da3217530f57bb/i18n/vscode-language-pack-zh-hant/translations/main.i18n.json -o build/vscode-zh-hant.json
-python3 tools/zhiyi_bopomo_terms.py build/vscode-zh-hant.json | cmp - data/packs/zhiyi-bopomo-terms.tsv
+python3 tools/zhiyi_bopomo_terms.py build/vscode-zh-hant.json | cmp - core/data/packs/zhiyi-bopomo-terms.tsv
 ```
 
 ### 上游回報案例的回歸測試

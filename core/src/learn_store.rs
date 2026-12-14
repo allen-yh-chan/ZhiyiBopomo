@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! S4 learning file (docs/spec/learning.md §10): `learning.tsv` in the directory the shell
 //! passes (`~/Library/Application Support/shanjie/` in the app; a temporary directory in tests).
 //!
@@ -35,7 +36,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 #[cfg(unix)]
 use std::io::{ErrorKind, Read, Write};
 #[cfg(unix)]
-use std::os::fd::AsRawFd;
+use crate::unix::{barrier, ELOOP, O_NOFOLLOW, O_NONBLOCK};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -51,54 +52,9 @@ pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// several.
 pub const JOURNAL_MAX: usize = 1024;
 
-// <fcntl.h> values (Unix only). std has no names for them and the crate has no libc dependency; the shipping
-// target is macOS only (CI builds and tests core on macOS). iOS shares the block (`target_vendor = "apple"`) so the
-// core cross-compiles and its tests run in the iOS simulator; the iOS SDK's sys/fcntl.h and sys/errno.h have the same
-// values. The symlink and FIFO tests in core/tests/learn_store.rs fail if a value is wrong.
-#[cfg(target_vendor = "apple")]
-const O_NOFOLLOW: i32 = 0x0100;
-#[cfg(target_vendor = "apple")]
-const O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_vendor = "apple")]
-const ELOOP: i32 = 62;
-#[cfg(target_vendor = "apple")]
-const F_FULLFSYNC: i32 = 51;
-#[cfg(target_vendor = "apple")]
-const F_BARRIERFSYNC: i32 = 85;
-// Linux values, only so the test suite and the evaluation tools run off the Mac (the Windows box's WSL, x86_64 and Graviton cloud
-// machines); nothing ships for Linux. The same symlink and FIFO tests check them there. O_NOFOLLOW is per architecture: x86_64 takes
-// the generic <asm-generic/fcntl.h> value, arm64 overrides it in <asm/fcntl.h> (O_DIRECTORY 040000, O_NOFOLLOW 0100000);
-// O_NONBLOCK and ELOOP are the generic values on both.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-const O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
-const O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
-const ELOOP: i32 = 40;
-#[cfg(all(target_os = "linux", not(any(target_arch = "x86_64", target_arch = "aarch64"))))]
-compile_error!("learn_store.rs has <fcntl.h> values only for macOS, x86_64 Linux and aarch64 Linux (O_NOFOLLOW differs by architecture)");
-
 #[cfg(unix)]
 extern "C" {
     fn geteuid() -> u32;
-    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-}
-
-/// F_BARRIERFSYNC, else F_FULLFSYNC (docs/spec/learning.md §10.5): orders the data before the rename without waiting for the
-/// drive's cache flush on the key path (Rust's `sync_all` is F_FULLFSYNC on macOS, p99 35 ms in
-/// docs/spec/learning.md §10.5). False when both fail.
-#[cfg(target_vendor = "apple")]
-fn barrier(f: &File) -> bool {
-    // SAFETY: a valid open descriptor; neither command takes an argument.
-    unsafe { fcntl(f.as_raw_fd(), F_BARRIERFSYNC) != -1 || fcntl(f.as_raw_fd(), F_FULLFSYNC) != -1 }
-}
-
-/// Linux has neither command; fdatasync gives the same ordering for the off-Mac test runs.
-#[cfg(target_os = "linux")]
-fn barrier(f: &File) -> bool {
-    f.sync_data().is_ok()
 }
 
 /// Latest accepted day (9999-12-31 as days since 1970-01-01); earlier than 0 is rejected too.

@@ -48,6 +48,7 @@ make zhiyi-bopomo-check
 1. **免安裝試打**　開啟 `build/知意注音試打.app`，點選例句或直接打字。試打視窗不會更改系統輸入來源。
 2. **安裝**　雙擊 `build/安裝知意注音.command`。首次安裝使用 `知意注音.app`，更新沿用現有檔名，包含 `Zhiyi Bopomo.app`。若尚未啟用，到「系統設定 → 鍵盤 → 文字輸入 → 編輯」按「＋」，選「繁體中文 → 知意注音」。英文介面顯示 **Zhiyi Bopomo**。
 3. **確認能組字**　開啟「文字編輯」空白文件，關閉大寫鎖定，按 Control＋空白鍵切到知意。用實體鍵盤按上排的 `2`，確認出現「ㄉ」，再按 `u4u4wu6`，確認出現「第一題」。
+4. **確認能選字**　先別按 Enter。按 ↓，確認看得到「題」「提」等候選字。按 Esc 收起候選窗，再按空白鍵，確認能重新開啟並選字。若只能組字，請看[能組字但看不到候選窗](ZhiyiBopomo.md#能組字但看不到候選窗)。
 
 [自訂語境語料](ZhiyiBopomo.md#自訂語境語料) · [中英切換與圖示](ZhiyiBopomo.md#中英切換與圖示) · [更多試打例句](ZhiyiBopomo.md#實機試打) · [更新與輸入來源](ZhiyiBopomo.md#更新與輸入來源) · [選字記憶與版本復原](ZhiyiBopomo.md#選字記憶與版本復原)
 
@@ -73,6 +74,7 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 - **選字**　使用本機詞庫、語言模型與選字記憶。供應前文的欄位可協助判斷語境，密碼欄位或限制讀取的 App 無法提供相同效果。詳見[選字評測與誤選案例](eval/zhiyi-bopomo/README.md)。
 - **隱私**　輸入內容不會送到遠端模型。回報問題時請使用去識別化的例句，不要附上個人學習檔。
+- **[Zhiyi Core](core/README.md)**　可單獨建置的 Rust 選字引擎，含最小範例與跨平台驗證步驟。iOS 和 Android 仍待鍵盤介面整合。
 - **Windows**　共用 Rust 核心，知意的 Windows 輸入法尚未發行。詳見[Windows 驗證與發布前準備](ZhiyiBopomo.md#windows-與後續發布)。
 
 ## 來源與授權

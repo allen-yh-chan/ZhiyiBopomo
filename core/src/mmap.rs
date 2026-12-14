@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! A whole file mapped read-only (docs/spec/decoder.md §3.5, docs/spec/semantic-rerank.md §2.2): the n-gram model and its side files
 //! (bigram/colloquial `.sjlm`, `classes.sjc`, `kn.sjkn`, the trigram tables; `Mapped::open`, re-exported by `trigram.rs` next to
 //! `MappedBytes` for `lm.rs`) and the small model's `.sjtl` (`tinylm.rs`, `Mapped::open_bounded` with a cap). The only read-only
@@ -11,14 +12,11 @@ use std::ops::Deref;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-/// `O_NONBLOCK`: opening a FIFO for reading must not wait for a writer (it is rejected right after, as not a regular file).
-#[cfg(target_os = "linux")]
-const O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(unix, not(target_os = "linux")))]
-const O_NONBLOCK: i32 = 0x0004; // macOS and the BSDs
+#[cfg(unix)]
+use crate::unix::O_NONBLOCK;
 
-// <sys/mman.h>: PROT_READ and MAP_PRIVATE have the same values on macOS, x86_64 Linux and aarch64 Linux (the generic values; this block is Unix only);
-// `off_t` is 64 bits on all three. std has no names for them and the crate has no libc dependency.
+// <sys/mman.h>: PROT_READ and MAP_PRIVATE have the same values on supported Apple, Linux and Android targets (the generic values; this block is Unix only);
+// `off_t` is 64 bits on these targets. std has no names for them and the crate has no libc dependency.
 #[cfg(unix)]
 const PROT_READ: i32 = 1;
 #[cfg(unix)]

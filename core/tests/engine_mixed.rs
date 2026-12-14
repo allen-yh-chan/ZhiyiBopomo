@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 //! Mixed words (docs/spec/english-mixed.md §5.7): an English token followed by syllables the table `mixed-words.tsv` has as one word
 //! (`CP值`) adds that word to the candidate list; choosing it puts one token of the punctuation kind in their place. Real lexicon
 //! and model, standard layout, English mixing on, adjacent-key slips off; a small test table except in the check set's test.
@@ -1185,7 +1186,7 @@ fn the_words_that_run_into_shipped_rows_are_the_documented_ones() {
     let table = read("data/lexicon/mixed-words.tsv");
     let mut words: Vec<String> =
         read("data/lexicon/english.tsv").lines().filter_map(|l| l.strip_prefix("E\t")).map(|l| l.split('\t').next().unwrap().to_string()).collect();
-    for p in ["data/english-extra.txt", "data/lexicon/names-english.txt"] {
+    for p in ["core/data/english-extra.txt", "core/data/lexicon/names-english.txt"] {
         words.extend(read(p).lines().filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from));
     }
     words.retain(|w| w.as_bytes()[0].is_ascii_alphabetic() && w.is_ascii());
