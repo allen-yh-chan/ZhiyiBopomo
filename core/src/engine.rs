@@ -71,6 +71,36 @@ fn text_of(path: &[DecodedWord]) -> String {
     path.iter().map(|w| w.0).collect()
 }
 
+/// A learned pair can crowd out alternate spellings in the beam and bring
+/// unrelated prefixes into the pool. Keep a correction shared by both
+/// scorers if the chat prior alone adds a separate change elsewhere.
+fn adds_separate_edit(anchor: &str, shared: &str, chat: &str) -> bool {
+    let mut common = false;
+    let mut extra = false;
+    let mut last = None;
+    let mut a = anchor.chars();
+    let mut b = shared.chars();
+    for c in chat.chars() {
+        let (Some(x), Some(y)) = (a.next(), b.next()) else { return false };
+        if x == c {
+            if y != x { return false; }
+            last = None;
+        } else {
+            if y != x && y != c { return false; }
+            let shared_change = y == c;
+            if last.is_some_and(|prev| prev != shared_change) { return false; }
+            common |= shared_change;
+            extra |= !shared_change;
+            last = Some(shared_change);
+        }
+    }
+    common && extra && a.next().is_none() && b.next().is_none()
+}
+
+fn prefers_shared_edit(cands: &[&str], ng: &[f64], raw: usize, pick: usize) -> bool {
+    ng[raw] > ng[pick] && adds_separate_edit(cands[0], cands[raw], cands[pick])
+}
+
 /// A boosted word must remain a whole word at the same syllable offset.
 fn keeps_taught_words(path: &[DecodedWord], taught: &[(usize, &str)]) -> bool {
     let mut at = 0;
@@ -165,6 +195,8 @@ pub struct SinitStats {
 /// One free stretch of a rerank job (docs/spec/semantic-rerank.md §6.1). Owned data only. Every per-candidate list is in the decoder's order
 /// (the pool after `sinit_swap`); `order` says how the rerank sees them.
 struct Stretch {
+    first_choice: bool,
+    learned_pair: bool,
     /// Index in `Engine::path` of the stretch's first word.
     at: usize,
     /// The first `TOPK` paths of the n-best: (word, lp, demotion delta, syllables, SINIT marker), as `path` holds them. `paths[0]` is what `path` holds at
@@ -269,7 +301,22 @@ impl RerankJob {
                 let picked = match &self.colloquial {
                     Some(co) => {
                         let words: Vec<Vec<&str>> = view.iter().map(|&i| s.paths[i].iter().map(|w| w.0.as_str()).collect()).collect();
-                        self.model.rerank_colloquial(&ng, &cands, &words, &key, co, self.level, &masked, &learn)
+                        let result = self.model.rerank_colloquial(&ng, &cands, &words, &key, co, self.level, &masked, &learn);
+                        result.map(|(mut pick, ll)| {
+                            if let Some(scores) = ll.as_ref().filter(|_| s.first_choice && s.bonus.iter().all(|&v| v == 0.0)) {
+                                pick = crate::context::contextual_pick(&words, scores, &masked, pick, &key);
+                            }
+                            if let Some(scores) = ll.as_ref().filter(|_| s.learned_pair && pick != 0) {
+                                let (alpha, tau, delta) = colloquial::cell(self.level);
+                                let raw = crate::tinylm::pick_masked(&ng, scores, alpha, tau, delta, &masked, &[]);
+                                if prefers_shared_edit(&cands, &ng, raw, pick)
+                                    && words.iter().all(|w| co.col(w).is_finite())
+                                {
+                                    pick = raw;
+                                }
+                            }
+                            (pick, ll)
+                        })
                     }
                     None => self.model.rerank(&ng, &cands, &key, self.params, &masked, &learn),
                 };
@@ -913,6 +960,14 @@ struct CapSnap {
     frozen: Vec<(usize, usize)>,
 }
 
+/// Only retained in the active composition, like the displaced single character.
+struct PendingPair {
+    second: bool,
+    reading: Vec<String>,
+    chosen: Option<String>,
+    displaced: String,
+}
+
 struct Fixed {
     start: usize,
     end: usize,
@@ -921,6 +976,7 @@ struct Fixed {
     /// (chosen while learning was on, not punctuation). Learned at commit if still on and different.
     /// `Some("")` is a prediction pick (docs/spec/learning.md §4.3): nothing was displaced, so nothing halves.
     pre: Option<String>,
+    pair: Option<Box<PendingPair>>,
     /// The context key a prediction pick is recorded under, fixed when the row was built: re-decoding after the pick can
     /// change the text before the start, so the commit must not recompute it (docs/spec/learning.md §4.3). `None` for candidate picks.
     key: Option<String>,
@@ -970,7 +1026,7 @@ struct MixedMark {
 impl Fixed {
     /// A word the engine fixed on its own (docs/spec/keys-and-composition.md §6.3): not learned, not a user choice.
     fn frozen(start: usize, end: usize, word: String) -> Self {
-        Fixed { start, end, word, pre: None, key: None, pick_keys: Vec::new(), zh: None, frozen: true, split_off: false, displaced_new: Vec::new(), mixed: MixedMark::default(), own: None, whole: None, from_half_punct: false }
+        Fixed { start, end, word, pre: None, pair: None, key: None, pick_keys: Vec::new(), zh: None, frozen: true, split_off: false, displaced_new: Vec::new(), mixed: MixedMark::default(), own: None, whole: None, from_half_punct: false }
     }
 }
 
@@ -1201,6 +1257,7 @@ pub struct Engine {
     key_scheme: u8,
     /// In the Mac key scheme, open a correction at the beginning of the target word.
     forward_selection: bool,
+    corpus: Option<Arc<crate::context::TextModel>>,
     context_model: bool,
     /// Vertical 3-column expand (`set_vertical_expand`, default false): latched at window open (`Cands::win_expand`).
     vertical_expand: bool,
@@ -2074,6 +2131,7 @@ impl Engine {
             cand_vertical: false,
             key_scheme: 0,
             forward_selection: false,
+            corpus: None,
             context_model: false,
             vertical_expand: false,
             punct_layout: 0,
@@ -2528,6 +2586,7 @@ impl Engine {
         if !on {
             self.fixed.iter_mut().for_each(|f| {
                 f.pre = None;
+                f.pair = None;
                 f.displaced_new.clear();
                 f.mixed.picked = 0;
             });
@@ -2593,6 +2652,7 @@ impl Engine {
         self.learner.clear();
         self.fixed.iter_mut().for_each(|f| {
             f.pre = None;
+            f.pair = None;
             f.displaced_new.clear();
             f.mixed.picked = 0;
         });
@@ -2692,17 +2752,59 @@ impl Engine {
         }
     }
 
-    /// A single correction of the second character (反應 → 反映) would otherwise
-    /// have only one character of history and never be learned. Both words
-    /// must be real homophones typed in this composition, never host text.
-    fn corrected_pair(&self, start: usize, first: &str, old: &str, new: &str) -> Option<(Vec<String>, String, String)> {
-        if !self.forward_selection() || self.paused || start == 0 || !is_single(first) || !is_single(old) || !is_single(new) {
+    /// An edge of the displayed word, not two arbitrary adjacent characters.
+    fn pair_side(&self, at: usize) -> Option<bool> {
+        let mut start = 0;
+        for w in &self.path {
+            let end = start + w.syllables;
+            if at < end {
+                if w.syllables < 2 || w.mixed || w.is_punct || w.word.chars().count() != w.syllables {
+                    return None;
+                }
+                return (at == start || at + 1 == end).then_some(at != start);
+            }
+            start = end;
+        }
+        None
+    }
+
+    /// Bind the correction before the choice splits the displayed word. Host
+    /// text may supply context but can never supply a member of this pair.
+    fn pending_pair(&self, at: usize, old: &str, new: &str) -> Option<Box<PendingPair>> {
+        if !self.forward_selection() || self.paused || !is_single(old) || !is_single(new) {
             return None;
         }
-        let reading = &self.syls[start - 1..=start];
-        let (chosen, previous) = (format!("{first}{new}"), format!("{first}{old}"));
-        (self.in_lexicon(reading, &chosen) && self.in_lexicon(reading, &previous))
-            .then(|| (reading.to_vec(), chosen, previous))
+        // Re-picks keep the first displayed word, including an intermediate
+        // return to the original character or a non-dictionary combination.
+        if let Some(f) = self.fixed.iter().find(|f| f.start == at && f.end == at + 1 && f.pre.is_some()) {
+            let original = f.pair.as_ref()?;
+            let mut chars = original.displaced.chars();
+            let chosen = if original.second { format!("{}{new}", chars.next()?) } else { format!("{new}{}", chars.next_back()?) };
+            return Some(Box::new(PendingPair {
+                second: original.second, reading: original.reading.clone(), displaced: original.displaced.clone(),
+                chosen: self.in_lexicon(&original.reading, &chosen).then_some(chosen),
+            }));
+        }
+        let second = match self.context_model.then(|| self.pair_side(at)).flatten() {
+            Some(side) => side,
+            None => {
+                // Original clause-initial second-character correction.
+                let prefix = self.span_text(0, at.checked_sub(1)?);
+                if context_key(&format!("{}{prefix}", self.left)) != SENTINEL { return None; }
+                true
+            }
+        };
+        let start = at.checked_sub(usize::from(second))?;
+        let end = start + 2;
+        let reading = self.syls.get(start..end)?;
+        if (start..end).any(|i| self.is_punct(i)) { return None; }
+        let other = if second { start } else { start + 1 };
+        let neighbor = self.span_text(other, other + 1);
+        let join = |c: &str| if second { format!("{neighbor}{c}") } else { format!("{c}{neighbor}") };
+        let (chosen, displaced) = (join(new), join(old));
+        if !self.in_lexicon(reading, &displaced) { return None; }
+        let chosen = self.in_lexicon(reading, &chosen).then_some(chosen);
+        Some(Box::new(PendingPair { second, reading: reading.to_vec(), chosen, displaced }))
     }
 
     /// docs/spec/learning.md §4.1: runs after the commit text is known, inside its own `catch_unwind`: whatever fails here
@@ -2740,12 +2842,21 @@ impl Engine {
                     // Sentence-start key: at sentence start the key holds the reading of the syllable after the word; a
                     // prediction pick (`f.key` set) was made at the end of the composition, so it is `^>$`.
                     let next = if f.key.is_some() { None } else { self.syls.get(f.end).map(String::as_str) };
-                    if f.key.is_none() && f.end == f.start + 1 && f.start > 0 && !u(f.start - 1) && !u(f.end)
-                        && before.ends_with(&ctx) && !self.is_punct(f.start - 1)
-                    {
-                        if let Some((reading, chosen, displaced)) = self.corrected_pair(f.start, &ctx, pre, &f.word) {
-                            return vec![(crate::learn::next_key(next), reading, chosen, displaced, Vec::new())];
+                    if let Some((pair, chosen)) = f.pair.as_ref().and_then(|p| p.chosen.as_ref().map(|c| (p, c))) {
+                        // An edit may have displaced the neighbor. Do not teach
+                        // a broader single-character preference in that case.
+                        let shift = usize::from(pair.second);
+                        let Some(start) = f.start.checked_sub(shift) else { return Vec::new() };
+                        let end = start + 2;
+                        if self.paused || self.syls.get(start..end) != Some(pair.reading.as_slice())
+                            || (start..end).any(u) || u(end) || off < shift
+                            || !display.chars().skip(off - shift).take(2).eq(chosen.chars())
+                        {
+                            return Vec::new();
                         }
+                        let prefix: String = before.chars().take(off - shift).collect();
+                        let key = record_key(context_key(&format!("{}{prefix}", self.left)), self.syls.get(end).map(String::as_str));
+                        return vec![(key, pair.reading.clone(), chosen.clone(), pair.displaced.clone(), Vec::new())];
                     }
                     let ctx = record_key(ctx, next);
                     let sentence_start = f.key.is_none() && ctx.starts_with(NEXT_PREFIX);
@@ -3121,6 +3232,17 @@ impl Engine {
         self.setting_changed();
         self.cand_vertical = on;
         self.handled()
+    }
+
+    /// Load an immutable context snapshot at engine construction. A failed
+    /// extension set keeps the previous snapshot or installs the base alone.
+    pub fn load_context_corpus(&mut self, base: &Path, dir: Option<&Path>) -> Result<(), EngineError> {
+        let (snapshot, degraded) = crate::context::corpus::load(base, dir).map_err(|_| EngineError::LoadFailed)?;
+        if !degraded || self.corpus.is_none() {
+            self.setting_changed();
+            self.corpus = Some(snapshot);
+        }
+        if degraded { Err(EngineError::LoadFailed) } else { Ok(()) }
     }
 
     /// Enable the on-device character model for future input.
@@ -4915,7 +5037,7 @@ impl Engine {
             return 0.0;
         }
         let key = record_key(key.to_string(), next);
-        match self.learner.lookup(&key, reading, today) {
+        match self.learner.lookup_in_context(&key, reading, today, self.context_model) {
             (Level::Global, _) => 0.0,
             (_, hits) => hits.iter().find(|h| h.0 == word).map_or(0.0, |h| h.1),
         }
@@ -4955,7 +5077,7 @@ impl Engine {
         self.fixed.extend(frozen);
         self.syls.splice(start..end, reading);
         let key = pre.is_some().then_some(key);
-        self.fixed.push(Fixed { start, end: start + m, word, pre, key, pick_keys: Vec::new(), zh: None, frozen: false, split_off: false, displaced_new: Vec::new(), mixed: MixedMark::default(), own: None, whole: None, from_half_punct: false });
+        self.fixed.push(Fixed { start, end: start + m, word, pre, pair: None, key, pick_keys: Vec::new(), zh: None, frozen: false, split_off: false, displaced_new: Vec::new(), mixed: MixedMark::default(), own: None, whole: None, from_half_punct: false });
         self.fixed.sort_by_key(|f| f.start);
         self.cursor = start + m;
         self.refresh()?;
@@ -5351,12 +5473,12 @@ impl Engine {
                     let left = if self.left_full.is_empty() { &self.left } else { &self.left_full };
                     format!("{left}{out}{}", if after_run { self.run.as_str() } else { "" })
                 });
-                let domain = domain_text.as_deref();
+                let domain = domain_text.as_deref().zip(self.corpus.as_deref());
                 let mut best = {
                     crate::ph!(DECODE);
                     decode_in_context(
                         &st.capped, &self.syls[start..stop], &st.lm, cfg, prev, end, BEAM_S1, learn.as_ref(), self.demote, fuzzy,
-                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain,
+                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain, self.context_model,
                     )
                     .map_err(|_| EngineError::Internal)?
                 };
@@ -5379,7 +5501,7 @@ impl Engine {
                     let lift = Learn { sinit: Sinit::Lift, ..*ln };
                     let lifted = decode_in_context(
                         &st.capped, &self.syls[start..stop], &st.lm, cfg, prev, end, BEAM_S1, Some(&lift), self.demote, fuzzy,
-                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain,
+                        crate::fuzzy::DELTA_SOUND, recur, tone3, mixed, domain, self.context_model,
                     )
                     .map_err(|_| EngineError::Internal)?;
                     match sinit_swap(&mut best, &lifted, pool, &sinit_chars) {
@@ -5431,6 +5553,10 @@ impl Engine {
                     let (masked, bonus, order) = pool_lists(&cands, &ng, used, &manual,
                         recur.filter(|_| self.pool_recur_on), taken.map(|t| t.0), software);
                     stretches.push(Stretch {
+                        first_choice: self.context_model && !local_context && mixed.is_none() && fuzzy == 0
+                            && sinit_chars.is_empty() && taught.is_empty() && (self.learn_guard || learn.is_none()),
+                        learned_pair: self.context_model && mixed.is_none() && fuzzy == 0 && sinit_chars.is_empty()
+                            && taught.iter().any(|(_, word)| word.chars().count() == 2),
                         at: path.len(),
                         paths: top.iter().map(|(_, ws)| ws.iter().map(|&(w, lp, delta, l, _, sinit, mixed)| (w.to_string(), lp, delta, l, sinit.is_some(), mixed)).collect()).collect(),
                         ng,
@@ -6568,7 +6694,7 @@ impl Engine {
         let excluded: Vec<usize> = pieces.iter().map(|&s| if s >= c { s + 1 } else { s }).collect();
         self.syls.insert(c, reading);
         if let Some(word) = fixed_word {
-            self.fixed.push(Fixed { start: c, end: c + 1, word, pre: None, key: None, pick_keys: Vec::new(), zh, frozen: false, split_off: false, displaced_new: Vec::new(), mixed: MixedMark::default(), own: None, whole: None, from_half_punct });
+            self.fixed.push(Fixed { start: c, end: c + 1, word, pre: None, pair: None, key: None, pick_keys: Vec::new(), zh, frozen: false, split_off: false, displaced_new: Vec::new(), mixed: MixedMark::default(), own: None, whole: None, from_half_punct });
             self.fixed.sort_by_key(|f| f.start);
         }
         self.cursor += 1;
@@ -7227,8 +7353,10 @@ impl Engine {
         let n = reading.len();
         let spots: Vec<usize> = if new { (0..(syls.len() + 1).saturating_sub(n)).filter(|&p| syls[p..p + n] == *reading).collect() } else { Vec::new() };
         for f in self.fixed.iter_mut() {
-            if (f.word == word && syls[f.start..f.end] == *reading) || spots.iter().any(|&p| f.start < p + n && p < f.end) {
+            let pair = f.pair.as_ref().is_some_and(|p| p.reading == reading && p.chosen.as_deref() == Some(word));
+            if pair || (f.word == word && syls[f.start..f.end] == *reading) || spots.iter().any(|&p| f.start < p + n && p < f.end) {
                 f.pre = None;
+                f.pair = None;
             }
         }
         self.learner.forget(reading, word);
@@ -7363,6 +7491,9 @@ impl Engine {
         if !self.is_punct(start) && !self.in_lexicon(&self.syls[start..end], &word) {
             pre = None;
         }
+        let pair = if end == start + 1 && key.is_none() {
+            pre.as_deref().and_then(|old| self.pending_pair(start, old, &word))
+        } else { None };
         // docs/spec/learning.md §8.5: new words of the path this pick overlaps are halved at the commit. The earlier picks this one replaces
         // (every one it overlaps: the retain below drops them) hand on what they displaced, except the word chosen now
         // over this span (chosen back, not away). A pick that keeps the text shown over the span (S4's pre == word)
@@ -7412,7 +7543,7 @@ impl Engine {
         for f in self.fixed.iter_mut().filter(|f| f.start >= end) {
             f.key = None;
         }
-        self.fixed.push(Fixed { start, end, word, pre, key, pick_keys, zh, frozen: false, split_off: false, displaced_new, mixed, own: None, whole: None, from_half_punct });
+        self.fixed.push(Fixed { start, end, word, pre, pair, key, pick_keys, zh, frozen: false, split_off: false, displaced_new, mixed, own: None, whole: None, from_half_punct });
         self.fixed.sort_by_key(|f| f.start);
         self.refresh()?;
         if c.anchor_start.is_some() {
@@ -7743,6 +7874,24 @@ mod pool_recur_tests {
     use super::*;
     use crate::lm::EPS_SINIT_FINE;
 
+    #[test]
+    fn shared_edits_must_be_complete_and_separate() {
+        assert!(adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "甲乙己戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙庚"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙丁", "己乙丙戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "甲乙丙戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙戊庚"));
+    }
+
+    #[test]
+    fn shared_edit_requires_a_strict_ngram_advantage() {
+        let words = ["甲乙丙丁", "甲乙丙戊", "己乙丙戊"];
+        for (score, expected) in [(-2.0, false), (-1.0, false), (-0.5, true)] {
+            assert_eq!(prefers_shared_edit(&words, &[0.0, score, -1.0], 1, 2), expected);
+        }
+    }
+
     fn toy() -> Arc<TinyLm> {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../eval/golden/tinylm-tiny/tiny-int8.sjtl");
         Arc::new(TinyLm::parse(&std::fs::read(p).unwrap()).unwrap())
@@ -7759,6 +7908,8 @@ mod pool_recur_tests {
     fn stretch(texts: &[&str], ng: &[f64], b: &[f64], layer: SinitLayer, used: &[&str], manual: &ManualSet, g: Option<&RecurGrams>) -> Stretch {
         let (masked, bonus, order) = pool_lists(texts, ng, || used.iter().map(|s| s.to_string()).collect(), manual, g, None, None);
         Stretch {
+            first_choice: false,
+            learned_pair: false,
             at: 0,
             paths: texts.iter().map(|t| vec![(t.to_string(), 0.0, 0.0, t.chars().count(), false, false)]).collect(),
             ng: ng.to_vec(),
@@ -7951,8 +8102,8 @@ mod pool_recur_tests {
                 (generation, model, params, colloquial, level, eps_sinit, left, stretches);
         }
         fn stretch_fields(s: Stretch) {
-            let Stretch { at, paths, ng, bonus, order, masked, b, layer, gap, local_context } = s;
-            let _: (usize, Vec<Vec<JobWord>>, Vec<f64>, Vec<f64>, Vec<usize>, Vec<bool>, Vec<f64>, SinitLayer, String, bool) = (at, paths, ng, bonus, order, masked, b, layer, gap, local_context);
+            let Stretch { first_choice, learned_pair, at, paths, ng, bonus, order, masked, b, layer, gap, local_context } = s;
+            let _: (bool, bool, usize, Vec<Vec<JobWord>>, Vec<f64>, Vec<f64>, Vec<usize>, Vec<bool>, Vec<f64>, SinitLayer, String, bool) = (first_choice, learned_pair, at, paths, ng, bonus, order, masked, b, layer, gap, local_context);
         }
         let _ = (job_fields, stretch_fields);
     }

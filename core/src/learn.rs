@@ -521,7 +521,15 @@ impl Learner {
     /// does not make one, and load drops old ones). A synthetic key (`NEXT_PREFIX`) has no
     /// last-character level, like "^".
     pub fn lookup(&self, context: &str, reading: &[String], today: i64) -> (Level, Vec<(&str, f64)>) {
+        self.lookup_in_context(context, reading, today, false)
+    }
+
+    /// With context scoring, a two-syllable correction under a full Han key
+    /// should not override a different full key solely because their tails
+    /// match. A preference independently learned across contexts still applies.
+    pub(crate) fn lookup_in_context(&self, context: &str, reading: &[String], today: i64, contextual: bool) -> (Level, Vec<(&str, f64)>) {
         let Some(ix) = self.index.get(&reading_key(reading)) else { return (Level::Global, Vec::new()) };
+        let distinguish = contextual && reading.len() == 2 && is_full_context(context);
         let last = context.chars().next_back().filter(|_| context != SENTINEL && context != GLOBAL && !context.starts_with(NEXT_PREFIX));
         let levels: [(Level, &dyn Fn(&str) -> bool); 3] = [
             (Level::Exact, &|c| c == context),
@@ -531,12 +539,15 @@ impl Learner {
         for (lv, level) in levels {
             // No last-character level for single characters. Single-character records under any
             // key but `single_key_ok`'s do not exist: teach never makes them and load drops old ones.
-            let single_barred = lv == Level::LastChar;
+            let partial = lv == Level::LastChar;
             let mut hits: Vec<(&str, f64)> = Vec::new();
             for &i in ix {
                 let r = &self.records[i];
                 let w = decayed(r, today);
-                if w < ACTIVE || !level(&r.context) || (single_barred && is_single(&r.word)) {
+                if w < ACTIVE || !level(&r.context) {
+                    continue;
+                }
+                if partial && (is_single(&r.word) || (distinguish && is_full_context(&r.context))) {
                     continue;
                 }
                 match hits.iter_mut().find(|h| h.0 == r.word) {
@@ -735,6 +746,21 @@ mod tests {
             assert!(l.lookup(ctx, &r, 20_000).1.is_empty(), "{ctx}");
         }
         assert_eq!(l.new_words(&r, 20_000), vec![("版控", 1.0)]);
+    }
+
+    #[test]
+    fn contextual_pair_learning_distinguishes_full_keys_but_keeps_global_support() {
+        let mut l = Learner::default();
+        let r = rd("ㄕˊ ㄌㄧˋ");
+        l.teach("中的", &r, "實例", "實力", 20_000);
+        assert_eq!(l.lookup_in_context("中的", &r, 20_000, true).0, Level::Exact);
+        assert_eq!(l.lookup_in_context("己的", &r, 20_000, false).0, Level::LastChar);
+        assert_eq!(l.lookup_in_context("的", &r, 20_000, true).0, Level::LastChar);
+        assert!(l.lookup_in_context("己的", &r, 20_000, true).1.is_empty());
+        l.teach("課堂", &r, "實例", "實力", 20_000);
+        let (level, hits) = l.lookup_in_context("己的", &r, 20_000, true);
+        assert_eq!(level, Level::Global);
+        assert_eq!(hits[0].0, "實例");
     }
 
     /// docs/spec/learning.md §8.3: S4's globalization counts full contexts; "#" is never one, so one S4 teach next to a new-word

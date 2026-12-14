@@ -741,6 +741,29 @@ pub unsafe extern "C" fn shanjie_engine_set_candidate_vertical(
     rc
 }
 
+/// Load external UTF-8 context data before activating the engine.
+///
+/// # Safety
+/// A live exclusive engine and NUL-terminated paths. The extension directory may be NULL.
+#[no_mangle]
+pub unsafe extern "C" fn shanjie_engine_load_context_corpus(engine: *mut ShanjieEngine, base: *const c_char, dir: *const c_char) -> i32 {
+    guard(|| {
+        if engine.is_null() || base.is_null() { return SHANJIE_ERR_NULL; }
+        // SAFETY: paths are NUL terminated by the caller.
+        let Ok(base) = unsafe { CStr::from_ptr(base) }.to_str() else { return SHANJIE_ERR_INVALID };
+        let dir = if dir.is_null() { None } else {
+            // SAFETY: checked non-null above.
+            let Ok(path) = unsafe { CStr::from_ptr(dir) }.to_str() else { return SHANJIE_ERR_INVALID };
+            Some(Path::new(path))
+        };
+        // SAFETY: single owner before publication.
+        match unsafe { &mut (*engine).0 }.load_context_corpus(Path::new(base), dir) {
+            Ok(()) => SHANJIE_OK,
+            Err(_) => SHANJIE_ERR_LOAD,
+        }
+    })
+}
+
 /// Toggle the local character model for future composition (decoder.md §4.6.1).
 ///
 /// # Safety
@@ -2531,6 +2554,37 @@ mod tests {
         let (ok, out, _) = run_child("child_vertical", false);
         assert!(ok, "vertical child failed");
         assert!(out.contains("1 passed"), "child test actually ran");
+    }
+
+    #[test]
+    fn context_corpus_through_the_c_abi() {
+        if !is_child("context_corpus_through_the_c_abi") {
+            let (ok, out, _) = run_child("context_corpus_through_the_c_abi", false);
+            assert!(ok && out.contains("1 passed"), "context corpus child failed");
+            return;
+        }
+        let dir = tiny_dir("corpus", "ㄋㄧˇ 你 -1.0\n".as_bytes());
+        let e = new_engine(&dir, 0);
+        let file = dir.join("base.txt");
+        let base = cpath(&file);
+        let bad = CString::new(vec![0xff]).unwrap();
+        let extra = cpath(&dir.join("corpus"));
+        // SAFETY: the test owns the engine and every C string for all calls.
+        unsafe {
+            assert_eq!(shanjie_engine_load_context_corpus(ptr::null_mut(), base.as_ptr(), ptr::null()), 1);
+            assert_eq!(shanjie_engine_load_context_corpus(e, ptr::null(), ptr::null()), 1);
+            assert_eq!(shanjie_engine_load_context_corpus(e, bad.as_ptr(), ptr::null()), 2);
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), bad.as_ptr()), 2);
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), ptr::null()), 3);
+            std::fs::write(&file, "你好").unwrap();
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), ptr::null()), 0);
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), extra.as_ptr()), 0);
+            std::fs::create_dir(dir.join("corpus")).unwrap();
+            std::fs::write(dir.join("corpus/bad.txt"), [0xff]).unwrap();
+            assert_eq!(shanjie_engine_load_context_corpus(e, base.as_ptr(), extra.as_ptr()), 3);
+            shanjie_engine_free(e);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

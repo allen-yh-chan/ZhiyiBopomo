@@ -212,6 +212,8 @@ int32_t shanjie_engine_set_prediction(ShanjieEngine *engine, uint32_t enabled, S
 //   current setting on every output, so a row on screen is re-rendered in the new orientation in the snapshot (value 2
 //   when vertical). In the entered vertical row Up / Down move the selection (stopping at both ends). Call it after every engine creation, like set_prediction.
 int32_t shanjie_engine_set_candidate_vertical(ShanjieEngine *engine, uint32_t enabled, ShanjieOutput **out); // 0 or 1; returns a snapshot
+// Load before use. UTF-8 paths, dir may be NULL. Returns 0 success, 1 NULL, 2 encoding, 3 load failure.
+int32_t shanjie_engine_load_context_corpus(ShanjieEngine *engine, const char *base, const char *dir);
 // Character context model for future composition. Default 0. Returns 0 on success, 1 on NULL, 2 unless enabled is 0 or 1.
 int32_t shanjie_engine_set_context_model(ShanjieEngine *engine, uint32_t enabled);
 // With forward selection enabled, scheme 0 windows for completed syllables start at the caret (last unit at End)

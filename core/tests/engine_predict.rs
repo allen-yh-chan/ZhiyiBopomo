@@ -3476,3 +3476,65 @@ fn abbreviation_behind_an_english_word_gives_the_english_follower_row() {
     let got = row(&typ(&mut e, &[], "ㄕㄨ"));
     assert_eq!(got, abbr_mix_oracle(&e, "我說", "ㄕㄨ", true));
 }
+
+#[test]
+fn contextual_pair_prediction_is_local_in_the_row_and_window() {
+    let other = fresh_row(Profile::Chat, "一杯熱", "ㄋ");
+    assert!(!other.iter().any(|w| w == "牛奶"));
+    for background in [false, true] {
+        for (context, enabled, read, promoted) in [
+            ("喝熱", true, true, true),
+            ("一杯熱", true, true, false),
+            ("一杯熱", false, true, true),
+            ("一杯熱", false, false, false),
+        ] {
+            let (mut e, dir) = seeded("context-pair", &[rec("喝熱", &milk_reading(), "牛奶")]);
+            e.set_context_model(enabled);
+            e.set_forward_selection(true);
+            e.set_learning_read(read);
+            e.set_pred_async(background);
+            e.set_left_context(context);
+            let mut o = typ(&mut e, &[], "ㄋ");
+            if background {
+                let job = e.take_pred_job().expect("prediction work");
+                o = e.apply_pred_job(job.run()).unwrap().unwrap();
+            }
+            let items = row(&o);
+            if promoted { assert_eq!(items[0], "牛奶"); } else { assert_eq!(items, other); }
+            let window = down(&mut e);
+            assert_eq!(window.selected, Some(0));
+            assert_eq!(window.candidates, items);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn contextual_pair_prediction_discards_jobs_across_the_read_switch() {
+    let plain = fresh_row(Profile::Chat, "一杯熱", "ㄋ");
+    assert!(!plain.iter().any(|w| w == "牛奶"));
+    let (mut e, dir) = seeded("context-switch", &[rec("杯熱", &milk_reading(), "牛奶")]);
+    e.set_context_model(true);
+    e.set_forward_selection(true);
+    e.set_pred_async(true);
+    let request = |e: &mut Engine| {
+        e.reset(ResetMode::Discard);
+        e.set_left_context("一杯熱");
+        typ(e, &[], "ㄋ");
+        e.take_pred_job().unwrap()
+    };
+    let stale = request(&mut e);
+    e.set_learning_read(false);
+    assert!(!e.pred_pending());
+    assert!(e.apply_pred_job(stale.run()).unwrap().is_none());
+    let fresh = request(&mut e);
+    let unlearned = e.apply_pred_job(fresh.run()).unwrap().unwrap();
+    assert_eq!(row(&unlearned), plain);
+    assert_eq!(down(&mut e).candidates, plain);
+    e.set_learning_read(true);
+    let fresh = request(&mut e);
+    let learned = e.apply_pred_job(fresh.run()).unwrap().unwrap();
+    assert_eq!(row(&learned)[0], "牛奶");
+    assert_eq!(down(&mut e).candidates[0], "牛奶");
+    std::fs::remove_dir_all(dir).unwrap();
+}

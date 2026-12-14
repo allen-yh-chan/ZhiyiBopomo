@@ -217,6 +217,7 @@ HSPARKLE="$HELPER/Contents/Frameworks/Sparkle.framework"
 strip_xpc "$HSPARKLE"
 
 RES="$APP/Contents/Resources"
+cp data/zhiyi-corpus.txt "$RES/"
 # names-add.tsv: the always-on common proper nouns (docs/spec/lexicon-and-packs.md §1.1, §3); the core fails to start without it.
 cp data/lexicon/mcbpmf-data.txt data/lexicon/overlay-add.tsv data/lexicon/sandhi-add.tsv data/lexicon/names-add.tsv data/lexicon/demote.tsv data/lexicon/variant-order.tsv data/lexicon/std-exempt.tsv data/lexicon/rerank-protect.tsv "$RES/"
 # lexicon-core.sjlx: the always-on lexicon precompiled from the four texts and variant-order.tsv just copied (docs/spec/lexicon-binary.md §7). Optional for

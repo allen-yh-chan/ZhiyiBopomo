@@ -2276,7 +2276,7 @@ pub fn decode_segment_fuzzy<'a>(
     tone3: Option<(&[crate::tone3::Pos], f64)>,
     mixed: Option<MixedEdges<'_, 'a>>,
 ) -> Result<Vec<Scored<'a>>, Error> {
-    decode_in_context(lex, syls, lm, scoring, start, end, beam, learn, demote, fuzzy, delta_sound, recur, tone3, mixed, None)
+    decode_in_context(lex, syls, lm, scoring, start, end, beam, learn, demote, fuzzy, delta_sound, recur, tone3, mixed, None, false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2295,17 +2295,18 @@ pub(crate) fn decode_in_context<'a>(
     recur: Option<&RecurGrams>,
     tone3: Option<(&[crate::tone3::Pos], f64)>,
     mixed: Option<MixedEdges<'_, 'a>>,
-    domain: Option<&str>,
+    domain: Option<(&str, &crate::context::TextModel)>,
+    contextual_learning: bool,
 ) -> Result<Vec<Scored<'a>>, Error> {
     // A whole learned reading can span several competing segmentations. Suppress
     // the domain prior for all of them so the learned path can compete fairly.
     let domain = domain.filter(|_| {
         !learn.is_some_and(|ln| {
             let key = record_key(context_key(ln.before), ln.after);
-            !ln.learner.lookup(&key, syls, ln.today).1.is_empty()
+            !ln.learner.lookup_in_context(&key, syls, ln.today, contextual_learning).1.is_empty()
         })
     });
-    let mut histories = domain.map(|left| vec![vec![crate::context::History::new(left, "")]]);
+    let mut histories = domain.map(|(left, model)| (model, vec![vec![crate::context::History::new(left, "")]]));
     let recur = recur.filter(|r| !r.is_empty());
     let boost = lex.boost_now();
     let base = &*lex.base;
@@ -2406,7 +2407,7 @@ pub(crate) fn decode_in_context<'a>(
                         .map(|h| {
                             let key = record_key(context_key(&format!("{before_tail}{}", h.surface)), next);
                             *by_ctx.entry(key).or_insert_with_key(|k| {
-                                let (lv, ws) = ln.learner.lookup(k, span, ln.today);
+                                let (lv, ws) = ln.learner.lookup_in_context(k, span, ln.today, contextual_learning);
                                 let sentence_start = k.starts_with(NEXT_PREFIX);
                                 let (s1, s2) = (syls.get(i).map(String::as_str), syls.get(i + 1).map(String::as_str));
                                 // The third syllable is the segment's, or the one right of it when the segment ends there (`None`: the composition ends).
@@ -2509,8 +2510,8 @@ pub(crate) fn decode_in_context<'a>(
                             _ => delta,
                         };
                         let delta = match &histories {
-                            Some(cache) if learned.is_none() || hits[hits_of[hi]].1.is_empty() => {
-                                delta - cache[i - l][hi].score(word, i == n)
+                            Some((model, cache)) if learned.is_none() || hits[hits_of[hi]].1.is_empty() => {
+                                delta - cache[i - l][hi].evaluate(model, word, i == n)
                             }
                             _ => delta,
                         };
@@ -2561,7 +2562,7 @@ pub(crate) fn decode_in_context<'a>(
             h.ctx = lm.ctx_of(h.last);
             h.tri = lm.tri_of(cfg, h.prev, h.last, &mut memo);
         }
-        if let (Some(cache), Some(left)) = (&mut histories, domain.filter(|_| i < n)) {
+        if let (Some((_, cache)), Some((left, _))) = (&mut histories, domain.filter(|_| i < n)) {
             // Only the surviving paths need a history. Reuse it across all outgoing edges.
             cache.push(cand.iter().map(|h| crate::context::History::new(left, &h.surface)).collect());
         }
