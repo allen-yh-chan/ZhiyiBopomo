@@ -127,7 +127,6 @@ struct TrialView: View {
 }
 
 let app = NSApplication.shared
-let trial = Trial(resources: Bundle.main.resourceURL!)
 if CommandLine.arguments.dropFirst().first == "--selftest" {
     guard Bundle.main.bundleIdentifier == "org.zhiyibopomo.trial",
           Bundle.main.infoDictionary?["CFBundleExecutable"] as? String == "ZhiyiBopomoTrial",
@@ -135,10 +134,13 @@ if CommandLine.arguments.dropFirst().first == "--selftest" {
         print("Trial bundle identity check failed")
         exit(1)
     }
+    // Only synthetic keys and an in-memory document. Exit before creating any window.
+    let trial = Trial(resources: Bundle.main.resourceURL!, secureInput: { false })
     guard trial.verify() else { print("Trial self-test failed"); exit(1) }
     print("Trial self-test passed")
     exit(0)
 }
+let trial = Trial(resources: Bundle.main.resourceURL!)
 app.setActivationPolicy(.regular)
 let bar = NSMenu()
 let appMenu = NSMenu()

@@ -68,8 +68,8 @@ final class Trial {
     let document = TrialDocument()
     private let session: Session
 
-    init(resources: URL) {
-        let shell = Shell(resources: resources, panel: document, isSecureInput: { IsSecureEventInputEnabled() },
+    init(resources: URL, secureInput: @escaping () -> Bool = { IsSecureEventInputEnabled() }) {
+        let shell = Shell(resources: resources, panel: document, isSecureInput: secureInput,
             layoutStore: MemoryLayoutStore(), learningDirectory: nil, dialogs: document,
             demoteStore: MemoryDemoteStore(), predictionStore: MemoryPredictionStore(false),
             abbreviationStore: MemoryAbbreviationStore(), englishStore: MemoryEnglishStore(),

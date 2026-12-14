@@ -195,6 +195,7 @@ pub struct SinitStats {
 /// One free stretch of a rerank job (docs/spec/semantic-rerank.md §6.1). Owned data only. Every per-candidate list is in the decoder's order
 /// (the pool after `sinit_swap`); `order` says how the rerank sees them.
 struct Stretch {
+    first_choice: bool,
     learned_pair: bool,
     /// Index in `Engine::path` of the stretch's first word.
     at: usize,
@@ -302,6 +303,9 @@ impl RerankJob {
                         let words: Vec<Vec<&str>> = view.iter().map(|&i| s.paths[i].iter().map(|w| w.0.as_str()).collect()).collect();
                         let result = self.model.rerank_colloquial(&ng, &cands, &words, &key, co, self.level, &masked, &learn);
                         result.map(|(mut pick, ll)| {
+                            if let Some(scores) = ll.as_ref().filter(|_| s.first_choice && s.bonus.iter().all(|&v| v == 0.0)) {
+                                pick = crate::context::contextual_pick(&words, scores, &masked, pick, &key);
+                            }
                             if let Some(scores) = ll.as_ref().filter(|_| s.learned_pair && pick != 0) {
                                 let (alpha, tau, delta) = colloquial::cell(self.level);
                                 let raw = crate::tinylm::pick_masked(&ng, scores, alpha, tau, delta, &masked, &[]);
@@ -5536,6 +5540,8 @@ impl Engine {
                     let (masked, bonus, order) = pool_lists(&cands, &ng, used, &manual,
                         recur.filter(|_| self.pool_recur_on), taken.map(|t| t.0), software);
                     stretches.push(Stretch {
+                        first_choice: self.context_model && !local_context && mixed.is_none() && fuzzy == 0
+                            && sinit_chars.is_empty() && taught.is_empty() && (self.learn_guard || learn.is_none()),
                         learned_pair: self.context_model && mixed.is_none() && fuzzy == 0 && sinit_chars.is_empty()
                             && taught.iter().any(|(_, word)| word.chars().count() == 2),
                         at: path.len(),
@@ -7889,6 +7895,7 @@ mod pool_recur_tests {
     fn stretch(texts: &[&str], ng: &[f64], b: &[f64], layer: SinitLayer, used: &[&str], manual: &ManualSet, g: Option<&RecurGrams>) -> Stretch {
         let (masked, bonus, order) = pool_lists(texts, ng, || used.iter().map(|s| s.to_string()).collect(), manual, g, None, None);
         Stretch {
+            first_choice: false,
             learned_pair: false,
             at: 0,
             paths: texts.iter().map(|t| vec![(t.to_string(), 0.0, 0.0, t.chars().count(), false, false)]).collect(),
@@ -8082,8 +8089,8 @@ mod pool_recur_tests {
                 (generation, model, params, colloquial, level, eps_sinit, left, stretches);
         }
         fn stretch_fields(s: Stretch) {
-            let Stretch { learned_pair, at, paths, ng, bonus, order, masked, b, layer, gap, local_context } = s;
-            let _: (bool, usize, Vec<Vec<JobWord>>, Vec<f64>, Vec<f64>, Vec<usize>, Vec<bool>, Vec<f64>, SinitLayer, String, bool) = (learned_pair, at, paths, ng, bonus, order, masked, b, layer, gap, local_context);
+            let Stretch { first_choice, learned_pair, at, paths, ng, bonus, order, masked, b, layer, gap, local_context } = s;
+            let _: (bool, bool, usize, Vec<Vec<JobWord>>, Vec<f64>, Vec<f64>, Vec<usize>, Vec<bool>, Vec<f64>, SinitLayer, String, bool) = (first_choice, learned_pair, at, paths, ng, bonus, order, masked, b, layer, gap, local_context);
         }
         let _ = (job_fields, stretch_fields);
     }

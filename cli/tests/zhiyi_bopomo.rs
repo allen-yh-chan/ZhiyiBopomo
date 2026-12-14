@@ -814,3 +814,20 @@ fn a_learned_pair_keeps_the_independent_prefix_correction() {
     assert_eq!(e.learner().records()[0].word, "稚氣");
     assert_eq!(type_reading(&mut e, reading).preedit, expected);
 }
+
+#[test]
+fn chat_uses_context_without_a_previous_correction() {
+    let lenient = load_lenient().unwrap();
+    let (_guard, mut e) = engine(Profile::Chat, false);
+    let syllables = ["ㄒㄧㄥˊ".to_owned(), "ㄌㄧˇ".to_owned()];
+    let cfg = Cfg {
+        correct: false,
+        rerank: Rerank::Each,
+        pred_async: PredAsync::Off,
+        strict: true,
+    };
+    for (left, gold) in [("學生起立向校長", "行禮"), ("旅客下車前請帶走隨身", "行李")] {
+        let result = replay_row(&mut e, left, &syllables, gold, &lenient, cfg).unwrap();
+        assert!(result.first_ok && result.final_ok, "{left} {:?}", result.first);
+    }
+}
