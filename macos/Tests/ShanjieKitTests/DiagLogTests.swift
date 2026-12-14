@@ -1,3 +1,4 @@
+// Modified by the Zhiyi Bopomo project from BopoMola v1.1.0 (Apache-2.0).
 import AppKit
 import XCTest
 @testable import ShanjieKit
@@ -121,7 +122,8 @@ final class DiagLogTests: XCTestCase {
         pattern: #"^shanjie [A-Za-z0-9._-]+ macOS [0-9]+\.[0-9]+\.[0-9]+ exported [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"#)
     private static let eventLine = try! NSRegularExpression(pattern: "^-[0-9]+\\.[0-9]{3} (shift (left|right) \(outcomePattern)"
         + "|toggle \(bundlePattern) (en|zh) (hint|nohint)|(activate|deactivate) \(bundlePattern) (owner|notowner) (en|zh)"
-        + "|owner \(bundlePattern)|ascii \(bundlePattern) (en|zh)|flags \(bundlePattern) (all|some|none))$")
+        + "|owner \(bundlePattern)|ascii \(bundlePattern) (en|zh)|flags \(bundlePattern) (all|some|none)"
+        + "|route \(bundlePattern) (unseen|pending|unavailable|handled|ascii|caps|passed))$")
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
         re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
@@ -585,6 +587,142 @@ final class DiagLogTests: XCTestCase {
         mods(c, seen)
         c.session.deactivate()
         return flagLines(shell)
+    }
+
+    private func routes(_ shell: Shell) -> [String] {
+        events(shell).filter { $0.hasPrefix("route ") }
+    }
+
+    func testRouteSeparatesSessionsAndIgnoresModifiers() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        let b = Controller(shell, bundle: "com.example.B")
+        a.session.activate()
+        XCTAssertFalse(a.session.handle(Keys.event(19, flags: .capsLock)))
+        XCTAssertTrue(a.session.handle(Keys.event(19)))
+        a.session.activate()
+        mods(a, 1)
+        XCTAssertTrue(routes(shell).isEmpty)
+        b.session.activate()
+        a.session.deactivate()
+        b.session.deactivate()
+        b.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A handled", "route com.example.B unseen"])
+        XCTAssertEqual(flagLines(shell), [])
+    }
+
+    func testRouteDistinguishesBypassAndMissingEngine() {
+        let shell = flagsShell()
+        let c = Controller(shell, bundle: "com.example.A")
+        c.session.activate()
+        XCTAssertFalse(c.session.handle(Keys.event(19, flags: .capsLock)))
+        c.session.deactivate()
+        c.session.activate()
+        XCTAssertFalse(c.session.handle(Keys.event(19, flags: .command)))
+        c.session.deactivate()
+        c.session.activate()
+        tap(c)
+        XCTAssertFalse(c.session.handle(Keys.event(19)))
+        c.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A caps", "route com.example.A passed", "route com.example.A ascii"])
+
+        let broken = flagsShell(resources: resources.appendingPathComponent("missing"))
+        let d = Controller(broken, bundle: "com.example.B")
+        d.session.activate()
+        XCTAssertFalse(d.session.handle(Keys.event(19)))
+        d.session.deactivate()
+        XCTAssertEqual(routes(broken), ["route com.example.B unavailable"])
+    }
+
+    func testRouteSurvivesRepeatedAppAndDesktopSwitchesAcrossIdleGaps() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        let desktop = Controller(shell, bundle: "com.example.Desktop")
+        shell.diag.clock = { [unowned self] in self.time }
+        for i in 0..<256 {
+            a.session.activate()
+            XCTAssertFalse(a.session.handle(Keys.event(19, flags: .capsLock)))
+            XCTAssertTrue(a.session.handle(Keys.event(19)))
+            XCTAssertEqual(a.client.marked, "ㄉ")
+            desktop.session.activate()
+            a.session.deactivate()
+            time += i.isMultiple(of: 16) ? 3600 : 1
+            desktop.session.deactivate()
+        }
+        XCTAssertEqual(events(shell).count, DiagLog.otherLimit)
+        XCTAssertEqual(Array(routes(shell).suffix(2)), ["route com.example.A handled", "route com.example.Desktop unseen"])
+    }
+
+    func testRouteDoesNotWriteIntoAReactivatedSession() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.session.activate()
+        // Trigger a lifecycle change inside handle, before the engine returns.
+        shell.idleClock = { [unowned a] in
+            a.session.deactivate()
+            a.session.activate()
+            return 100
+        }
+        typeKey(a, "2")
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A pending", "route com.example.A unseen"])
+    }
+
+    func testRouteKeepsTheNestedKeyResult() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.session.activate()
+        shell.idleClock = { [unowned shell, unowned a] in
+            shell.idleClock = { 101 }
+            XCTAssertFalse(a.session.handle(Keys.event(19, flags: .capsLock)))
+            return 100
+        }
+        typeKey(a, "2")
+        XCTAssertEqual(a.client.marked, "ㄉ")
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A caps"])
+    }
+
+    func testRouteDropsInFlightResultWhenSecureInputIsObserved() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.session.activate()
+        shell.idleClock = { [unowned self, unowned a] in
+            self.secure = true
+            self.mods(a, 1)
+            self.secure = false
+            return 100
+        }
+        typeKey(a, "2")
+        a.session.deactivate()
+        XCTAssertTrue(routes(shell).isEmpty)
+        a.session.activate()
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A unseen"])
+    }
+
+    func testRouteDropsSecureAndClearedIntervals() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        let b = Controller(shell, bundle: "com.example.B")
+        a.session.activate()
+        _ = a.session.handle(Keys.event(19))
+        secure = true
+        b.session.activate()
+        secure = false
+        _ = b.session.handle(Keys.event(19))
+        a.session.deactivate()
+        b.session.deactivate()
+        XCTAssertTrue(routes(shell).isEmpty)
+        a.session.activate()
+        shell.diag.enabled = false
+        shell.diag.enabled = true
+        _ = a.session.handle(Keys.event(19))
+        a.session.deactivate()
+        XCTAssertTrue(routes(shell).isEmpty)
+        a.session.activate()
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A unseen"])
     }
 
     func testFlagsComparesTheSystemCountWithTheEventsReceived() {
