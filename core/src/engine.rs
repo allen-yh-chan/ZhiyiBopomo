@@ -97,14 +97,8 @@ fn adds_separate_edit(anchor: &str, shared: &str, chat: &str) -> bool {
     common && extra && a.next().is_none() && b.next().is_none()
 }
 
-#[test]
-fn shared_edits_must_be_complete_and_separate() {
-    assert!(adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙戊"));
-    assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "甲乙己戊"));
-    assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙庚"));
-    assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙丁", "己乙丙戊"));
-    assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "甲乙丙戊"));
-    assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙戊庚"));
+fn prefers_shared_edit(cands: &[&str], ng: &[f64], raw: usize, pick: usize) -> bool {
+    ng[raw] > ng[pick] && adds_separate_edit(cands[0], cands[raw], cands[pick])
 }
 
 /// A boosted word must remain a whole word at the same syllable offset.
@@ -315,7 +309,7 @@ impl RerankJob {
                             if let Some(scores) = ll.as_ref().filter(|_| s.learned_pair && pick != 0) {
                                 let (alpha, tau, delta) = colloquial::cell(self.level);
                                 let raw = crate::tinylm::pick_masked(&ng, scores, alpha, tau, delta, &masked, &[]);
-                                if ng[raw] > ng[pick] && adds_separate_edit(cands[0], cands[raw], cands[pick])
+                                if prefers_shared_edit(&cands, &ng, raw, pick)
                                     && words.iter().all(|w| co.col(w).is_finite())
                                 {
                                     pick = raw;
@@ -7879,6 +7873,24 @@ mod shared_fields {
 mod pool_recur_tests {
     use super::*;
     use crate::lm::EPS_SINIT_FINE;
+
+    #[test]
+    fn shared_edits_must_be_complete_and_separate() {
+        assert!(adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "甲乙己戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙庚"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙丁", "己乙丙戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "甲乙丙戊"));
+        assert!(!adds_separate_edit("甲乙丙丁", "甲乙丙戊", "己乙丙戊庚"));
+    }
+
+    #[test]
+    fn shared_edit_requires_a_strict_ngram_advantage() {
+        let words = ["甲乙丙丁", "甲乙丙戊", "己乙丙戊"];
+        for (score, expected) in [(-2.0, false), (-1.0, false), (-0.5, true)] {
+            assert_eq!(prefers_shared_edit(&words, &[0.0, score, -1.0], 1, 2), expected);
+        }
+    }
 
     fn toy() -> Arc<TinyLm> {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../eval/golden/tinylm-tiny/tiny-int8.sjtl");
