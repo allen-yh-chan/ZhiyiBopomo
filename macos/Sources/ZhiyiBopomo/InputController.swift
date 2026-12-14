@@ -133,6 +133,28 @@ final class ClientAdapter: TextClient {
             replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
+    private var caretPanel: CaretPanel?
+    private var caretRequest = 0
+
+    func showCompositionCaret(_ text: String?, cursor: Int) {
+        // A synchronous IMK query can reenter this controller, including a focus change.
+        caretRequest &+= 1
+        let request = caretRequest
+        guard let text, let client else {
+            caretPanel?.hide()
+            return
+        }
+        let frame = CompositionCaret.frame(text, cursor: cursor) { index in
+            var rect = NSRect.zero
+            _ = client.attributes(forCharacterIndex: index, lineHeightRectangle: &rect)
+            return rect
+        }
+        guard request == caretRequest else { return }
+        guard let frame, !IsSecureEventInputEnabled() else { caretPanel?.hide(); return }
+        if caretPanel == nil { caretPanel = CaretPanel() }
+        caretPanel?.show(frame)
+    }
+
     // S4 left context (docs/spec/learning.md §2). No client: no insertion point,
     // so no read follows.
     func selectedRange() -> NSRange { client?.selectedRange() ?? NSRange(location: NSNotFound, length: 0) }

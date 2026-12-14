@@ -205,6 +205,8 @@ final class FakeClient: TextClient {
     /// after `before + text`.
     var before = ""
     /// Overrides for the left-context tests: no insertion point, or marked text left over.
+    var caretPosition: Int?
+    func showCompositionCaret(_ text: String?, cursor: Int) { caretPosition = text == nil ? nil : cursor }
     var selectedOverride: NSRange?
     var markedOverride: NSRange?
     /// docs/spec/semantic-rerank.md §5.1: an app that answers attributedSubstring with this, whatever range was asked for.

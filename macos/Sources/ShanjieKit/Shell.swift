@@ -29,6 +29,8 @@ public protocol TextClient: AnyObject {
     /// docs/spec/keys-and-composition.md §9.4: the insertion point's line rectangle when nothing is marked (`attributes(forCharacterIndex: 0,
     /// lineHeightRectangle:)` in the app), `nil` if the client reports none.
     func caretRect() -> NSRect?
+    /// Display only. A nil string removes the panel without querying the host.
+    func showCompositionCaret(_ text: String?, cursor: Int)
     /// docs/spec/macos-shell.md §2.3, §8.1: the light or dark appearance of the view being typed into, `nil` if unknown.
     var appearance: NSAppearance? { get }
 }
@@ -2151,6 +2153,7 @@ public final class Session {
     /// docs/spec/macos-shell.md §2.2: weak references already read nil here, so an owner that reads nil while the
     /// composition is non-empty means this session (or an earlier owner) is gone: discard.
     isolated deinit {
+        hideCompositionCaret()
         if shell.owner == nil && shell.composing { shell.discardOrphan() }
     }
 
@@ -2163,10 +2166,47 @@ public final class Session {
         sample?.last = .pending
         var bypass: DiagLog.Route = .passed
         let handled = dispatch(event, bypass: &bypass)
+        updateCompositionCaret(event, handled: handled)
         if let sample, sample.last == .pending {
             sample.last = handled ? .handled : bypass
         }
         return handled
+    }
+
+    private func updateCompositionCaret(_ event: NSEvent?, handled: Bool) {
+        guard let event, event.type == .keyDown else {
+            if caretVisible && shell.isSecureInput() { hideCompositionCaret() }
+            return
+        }
+        let key = KeyMap.specials[event.keyCode]
+        guard handled, key == KeyMap.left || key == KeyMap.right,
+              shell.owner === self, shell.candidateSelected < 0,
+              let marked = sentMarked, !shell.isSecureInput() else {
+            hideCompositionCaret()
+            return
+        }
+
+        // Only query ranges during cursor navigation. Compare document offsets in UTF-16.
+        let range = client.markedRange()
+        let length = marked.text.utf16.count
+        let valid = range.location != NSNotFound && range.location >= 0 && range.length == length
+        // A client pinned to the end also appears correct on the last right arrow.
+        if valid && !(caretVisible && marked.cursor == length) {
+            let selection = client.selectedRange()
+            if selection.length == 0, selection.location != NSNotFound, selection.location >= range.location,
+               selection.location - range.location == marked.cursor {
+                hideCompositionCaret()
+                return
+            }
+        }
+        // Synchronous client queries can trigger deactivation or a new composition.
+        guard shell.owner === self, sentMarked == marked, !shell.isSecureInput(),
+              valid else {
+            hideCompositionCaret()
+            return
+        }
+        caretVisible = true
+        client.showCompositionCaret(marked.text, cursor: marked.cursor)
     }
 
     private func dispatch(_ event: NSEvent?, bypass: inout DiagLog.Route) -> Bool {
@@ -2386,6 +2426,7 @@ public final class Session {
 
     /// Only the owner acts; a late call from any other controller does nothing at all.
     public func deactivate() {
+        hideCompositionCaret()
         spacingPrev = nil
         shell.hideEnglishNotice()  // docs/spec/english-mixed.md §10.3: any deactivate, owner or not, only hides the window
         // docs/spec/macos-shell.md §13.1: no bundle read here; the one this session last read.
@@ -2414,6 +2455,7 @@ public final class Session {
     /// Returns whether a pick was sent to the core (false: not the owner, or the hint is what the panel shows).
     @discardableResult
     public func candidateSelected(at i: Int) -> Bool {
+        hideCompositionCaret()
         // The hint is on the panel, not a list: a click on it picks nothing and never reaches the core.
         guard shell.owner === self, let engine = shell.engine, !shell.hintShown else { return false }
         // docs/spec/macos-shell.md §14.3: while the row on screen is the previous one, waiting for its job, a click on it picks nothing (the row it shows is not the engine's).
@@ -2836,7 +2878,15 @@ public final class Session {
         return false
     }
 
+    private var caretVisible = false
+    private func hideCompositionCaret() {
+        guard caretVisible else { return }
+        caretVisible = false
+        client.showCompositionCaret(nil, cursor: 0)
+    }
+
     private func clearMarkedText() {
+        hideCompositionCaret()
         client.setMarkedText(NSAttributedString(string: ""), selectionRange: NSRange(location: 0, length: 0))
         sentMarked = nil
 #if SHANJIE_TIMING
