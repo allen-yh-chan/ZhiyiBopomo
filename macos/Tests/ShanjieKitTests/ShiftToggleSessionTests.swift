@@ -514,6 +514,46 @@ final class ShiftToggleSessionTests: XCTestCase {
     }
 
     /// The bundle ID is a synchronous IPC: activate reads it once for the profile and the Shift state.
+    func testFocusHandoffDoesNotRestoreThePreviousEnglishMode() {
+        let shell = makeShell(hint: FakeShiftHint())
+        let a = Controller(shell, bundle: "com.example.A"), b = Controller(shell, bundle: "com.example.B")
+        a.session.activate()
+        tap(a)
+        XCTAssertTrue(shell.engineAscii)
+        a.session.deactivate()
+        a.client.onBundleRead = { b.session.activate() }
+        a.session.activate()
+        XCTAssertTrue(shell.owner === b.session)
+        XCTAssertFalse(shell.engineAscii)
+        XCTAssertTrue(b.press(Keys.code(for: "2")))
+        XCTAssertEqual(b.client.marked, "ㄉ")
+        b.session.deactivate()
+        a.session.activate()
+        XCTAssertTrue(shell.engineAscii, "A should still remember English")
+    }
+
+    func testFocusHandoffDuringFirstKeyDoesNotSendToAnotherSession() {
+        let shell = makeShell(hint: FakeShiftHint())
+        let a = Controller(shell, bundle: "com.example.A"), b = Controller(shell, bundle: "com.example.B")
+        a.client.onBundleRead = { b.session.activate() }
+        XCTAssertFalse(a.press(Keys.code(for: "2")))
+        XCTAssertTrue(shell.owner === b.session)
+        XCTAssertEqual(a.client.marked, "")
+        XCTAssertTrue(b.press(Keys.code(for: "2")))
+        XCTAssertEqual(b.client.marked, "ㄉ")
+    }
+
+    func testFocusHandoffDuringShiftDoesNotToggleTheNewOwner() {
+        let shell = makeShell(hint: FakeShiftHint())
+        let a = Controller(shell, bundle: "com.example.A"), b = Controller(shell, bundle: "com.example.B")
+        a.session.activate()
+        a.client.onBundleRead = { b.session.activate() }
+        tap(a)
+        XCTAssertTrue(shell.owner === b.session)
+        XCTAssertFalse(shell.engineAscii)
+        XCTAssertTrue(shell.asciiApps.isEmpty)
+    }
+
     func testActivateReadsTheBundleIDOnce() {
         let c = Controller(makeShell(hint: FakeShiftHint()))
         c.session.activate()

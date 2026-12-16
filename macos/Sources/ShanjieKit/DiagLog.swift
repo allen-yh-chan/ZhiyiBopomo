@@ -39,6 +39,7 @@ public final class DiagLog {
         case toggle(bundle: String, english: Bool, hintShown: Bool)
         case activate(bundle: String, owner: Bool, english: Bool)
         case deactivate(bundle: String, owner: Bool, english: Bool)
+        case superseded(bundle: String)
         case owner(bundle: String)
         case ascii(bundle: String, english: Bool)
         case route(bundle: String, outcome: Route)
@@ -53,6 +54,7 @@ public final class DiagLog {
             case .toggle(let b, let en, let hint): return "toggle \(b) \(lang(en)) \(hint ? "hint" : "nohint")"
             case .activate(let b, let o, let en): return "activate \(b) \(own(o)) \(lang(en))"
             case .deactivate(let b, let o, let en): return "deactivate \(b) \(own(o)) \(lang(en))"
+            case .superseded(let b): return "superseded \(b)"
             case .owner(let b): return "owner \(b)"
             case .ascii(let b, let en): return "ascii \(b) \(lang(en))"
             case .route(let b, let outcome): return "route \(b) \(outcome.rawValue)"

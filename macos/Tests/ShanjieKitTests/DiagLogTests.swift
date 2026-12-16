@@ -122,7 +122,7 @@ final class DiagLogTests: XCTestCase {
         pattern: #"^shanjie [A-Za-z0-9._-]+ macOS [0-9]+\.[0-9]+\.[0-9]+ exported [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"#)
     private static let eventLine = try! NSRegularExpression(pattern: "^-[0-9]+\\.[0-9]{3} (shift (left|right) \(outcomePattern)"
         + "|toggle \(bundlePattern) (en|zh) (hint|nohint)|(activate|deactivate) \(bundlePattern) (owner|notowner) (en|zh)"
-        + "|owner \(bundlePattern)|ascii \(bundlePattern) (en|zh)|flags \(bundlePattern) (all|some|none)"
+        + "|(owner|superseded) \(bundlePattern)|ascii \(bundlePattern) (en|zh)|flags \(bundlePattern) (all|some|none)"
         + "|route \(bundlePattern) (unseen|pending|unavailable|handled|ascii|caps|passed))$")
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
@@ -591,6 +591,32 @@ final class DiagLogTests: XCTestCase {
 
     private func routes(_ shell: Shell) -> [String] {
         events(shell).filter { $0.hasPrefix("route ") }
+    }
+
+    func testFocusHandoffToReactivatedClientKeepsNewIdentity() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.client.onBundleRead = {
+            a.session.deactivate()
+            a.client.bundle = "com.example.B"
+            a.session.activate()
+        }
+        a.session.activate()
+        XCTAssertTrue(a.session.handle(Keys.event(19)))
+        XCTAssertEqual(a.client.marked, "ㄉ")
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell).last, "route com.example.B handled")
+        XCTAssertTrue(events(shell).contains("superseded com.example.A"))
+        XCTAssertFalse(events(shell).contains("activate com.example.A owner zh"))
+    }
+
+    func testFocusHandoffRecordsKeyDuringActivation() {
+        let shell = flagsShell(shiftToggle: false)
+        let a = Controller(shell, bundle: "com.example.A")
+        a.client.onBundleRead = { XCTAssertTrue(a.session.handle(Keys.event(19))) }
+        a.session.activate()
+        a.session.deactivate()
+        XCTAssertEqual(routes(shell), ["route com.example.A handled"])
     }
 
     func testRouteSeparatesSessionsAndIgnoresModifiers() {

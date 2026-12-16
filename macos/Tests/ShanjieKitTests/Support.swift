@@ -197,7 +197,15 @@ final class FakeClient: TextClient {
     var bundle: String?
     /// Every read of `bundleIdentifier` (a synchronous IPC in the app).
     private(set) var bundleReads = 0
-    var bundleIdentifier: String? { bundleReads += 1; return bundle }
+    var onBundleRead: (() -> Void)?
+    var bundleIdentifier: String? {
+        bundleReads += 1
+        let result = bundle
+        let callback = onBundleRead
+        onBundleRead = nil
+        callback?()
+        return result
+    }
     private(set) var calls: [Call] = []
     private(set) var text = ""   // committed text
     private(set) var marked = ""

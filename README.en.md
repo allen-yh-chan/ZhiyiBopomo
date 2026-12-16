@@ -55,6 +55,8 @@ See [switching input sources](ZhiyiBopomo.md#中英切換與圖示), [typing exa
 
 If switching fails everywhere, turn off Caps Lock and leave any password field. If you see 知 but still get digits, [check the input mode and Secure Event Input](ZhiyiBopomo.md#選單是知但仍輸出數字) before attempting any repair. If you previously used an older Zhiyi build, run `swift scripts/zhiyi-registration.swift`. Only if it reports `LEGACY_BUNDLE`, run `swift scripts/zhiyi-registration.swift --repair`. Select Zhiyi and press the number-row `2` to check for ㄉ. See the [registration notes](ZhiyiBopomo.md#新舊識別碼混用).
 
+If switching away and back restores typing, check the [focus diagnostics](ZhiyiBopomo.md#切回輸入框就恢復) before restarting. Zhiyi ignores stale activation results so a previous field cannot restore its English mode after focus changes during the app lookup.
+
 If TextEdit works, focus a text field in each affected app and leave it running. From the project root, run this read-only check with the names of the processes you want to inspect.
 
 ```sh
