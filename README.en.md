@@ -71,7 +71,7 @@ If the issue persists, follow the [keyboard catalog troubleshooting guide](Zhiyi
 
 ## Predictions, privacy and platform support
 
-- **Word choice.** Zhiyi uses a local lexicon, language models and learned preferences. Context availability depends on the host app and its text field. See the [evaluation and known errors](eval/zhiyi-bopomo/README.md).
+- **Word choice.** Zhiyi uses a local lexicon, language models and learned preferences. Context availability depends on the host app and its text field. See the [evaluation and known errors](eval/zhiyi-bopomo/README.md). [Research notes and reproducible tests (Chinese)](docs/research/README.md).
 - **Privacy.** Zhiyi processes your typing locally. Use anonymized examples when reporting issues and keep your learning file private.
 - **Windows.** The Rust core is shared. A standalone Zhiyi input method for Windows has not been released. See the [Windows verification plan](ZhiyiBopomo.md#windows-與後續發布).
 
