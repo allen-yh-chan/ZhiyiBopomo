@@ -109,6 +109,7 @@ IMK 對每個 client 各建一個 controller，但引擎只有一個。殼用 `w
 
 - `Session.claim()`（`handle`、`activate`、選單切換前呼叫）：已是擁有者就什麼都不做；組字區有字且擁有者不是自己時，擁有者還在就 `finish(mode: 0)` 把組字送回**它自己的** client，否則丟棄（`discardOrphan`）；之後擁有者改成自己。**擁有者一改變就依新擁有者的 client 重新 `set_profile`**（§5）。
 - `activate()` 的順序固定：`claim()`、讀 bundle ID 並套用聊天／書面、同步 ASCII 狀態（`docs/spec/english-mixed.md`）。
+- 同步讀取 bundle ID 或回寫組字可能重入。每次啟用、擁有者變更、擁有者停用都更新 `focusRevision`。在啟用和首鍵接手時，讀完 bundle ID、套用設定、同步 ASCII 之後都核對當次版本和擁有者。若已過期，停止舊流程，避免覆蓋新設定。首鍵接手被打斷時回傳 false，交由宿主處理。若在前一個 client 送出組字時發生新的焦點變更，`claim()` 回 nil，呼叫端也須停止。
 - `deactivate()`／`commitComposition()`：**只有呼叫者就是擁有者**才動作；不是擁有者時不碰組字，也不碰共用的候選窗。擁有者的 `deactivate` 把組字用 `reset(0)` 送回 client；安全輸入（`IsSecureEventInputEnabled()`，以閉包注入 `Shell`，測試用假閉包）生效時改 `reset(1)` 丟棄，免得把組字送進剛取得焦點的密碼欄；最後隱藏候選窗。安全輸入只在 `deactivate` 檢查；它是全系統旗標，任何 App 開著時其他的送出都檢查，會讓打到一半的字悄悄消失。
 - `isolated deinit`：此時弱參照已讀成 nil，若 `shell.owner == nil` 且 `composing`，就 `discardOrphan()`（`reset(1)`、隱藏候選窗）。
 - 回傳碼非 0：記碼（只記碼）、`reset(1)` 讓核心也丟棄（核心只在碼 4 時自己丟棄）、清掉 client 的組字、隱藏候選窗、`composing = false`、回傳 `false`。
@@ -490,7 +491,8 @@ IMK 對每個 client 各建一個 controller，但引擎只有一個。殼用 `w
 |---|---|---|
 | `shift` | `ShiftTap` 在 Shift **放開**時判斷之後；按下不記；按下到放開之間有 `keyDown`（打大寫字母或符號）的那一次不記；有 Shift 按著（或按鍵的旗標帶 Shift）時打過鍵，就只記 `toggled`，直到兩個 Shift 都放開、或有一次乾淨的按放（放開的那一鍵有按下紀錄、按下之後沒有按鍵；這一次本身照清掉之前的標記判斷，不是 `toggled` 就不記）為止（兩個 Shift 交疊時被打斷的那一側的紀錄會被另一側取代，它的放開不能拿來分辨大寫；乾淨的按放是在最後一個鍵之後才按下的，每次放開都清掉按下紀錄，所以之後的紀錄只看之後的事件；只等兩個 Shift 都放開的話，另一側的位元殘留時會一直少記）；`isSecureInput()` 為真時不記；「單按 Shift 切換中英」關著時不處理 `flagsChanged`，也不記 | 左或右、結果（`ShiftTap.Outcome`） |
 | `toggle` | `toggleAscii` 之後 | bundle ID（`toggleAscii` 已讀的那一次）、切換後的中英、提示有沒有畫出來（`showShiftHint` 的回傳，沿用它那一次的位置讀取） |
-| `activate`、`deactivate` | `activate` 讀過 bundle 之後；`deactivate` 每一次，不是擁有者的也記 | bundle ID（`activate` 讀的那一次；`deactivate` 不讀，用 session 記住的 `bundle`）、這個 session 是不是擁有者、當下的 `engineAscii` |
+| `activate`、`deactivate` | `activate` 完成同步且仍持有焦點後；`deactivate` 每一次，不是擁有者的也記 | bundle ID（`activate` 讀的那一次；`deactivate` 不讀，用 session 記住的 `bundle`）、這個 session 是不是擁有者、當下的 `engineAscii` |
+| `superseded` | 啟用時讀取 App、套用設定或同步 ASCII 返回後，焦點已被取代 | 該次啟用查詢的 bundle ID，沿用清理規則，沒有鍵值 |
 | `owner` | `claim()` 回 true、呼叫處讀完 bundle 之後（`activate`、`handle`、`toggleAscii`、`toggleAppChat`） | 新擁有者的 bundle ID（呼叫處讀的那一次） |
 | `ascii` | `pushAscii` 真的改了狀態；`applyShiftToggle` 關掉開關、沒有擁有者時直接改 `engineAscii` 的那一支 | bundle ID（session 的 `knownBundle`；沒有擁有者時 `-`）、新狀態 |
 | `route` | 每段有效區間在 `deactivate` 前最多一行，沿用停用時的 bundle ID | 最近一次 `keyDown` 處理結果，見下文 |
@@ -498,7 +500,7 @@ IMK 對每個 client 各建一個 controller，但引擎只有一個。殼用 `w
 
 `ShiftTap.Outcome`：`toggled`，或不算的原因，每條退出路徑一個值。放開時依序判斷，幾個同時成立時取第一個：(1) 沒看到按下（`noPress`）；(2) 放開的是另一側的鍵（`otherKeyReleased`）；(3) 按下時記下的原因：其他修飾鍵（`modifierAtPress`）先於 Caps Lock（`capsLockAtPress`）；(4) 按下之後另一個修飾鍵動了（`modifierBetween`，只在按下時沒有原因時記）；(5) 另一側 Shift 的狀態和按下時不同（`otherSideChanged`）；(6) Control／Option／Command／Fn 按著（`modifierAtRelease`）；(7) Caps Lock 開著（`capsLockAtRelease`）；(8) 超過 `SHIFT_TAP_MAX`（`tooLong`）；(9) 之間有滑鼠按鍵（`mouse`）；(10) 以上都不成立、原本會切換，但放開的不是「用哪一側的 Shift」選定的那一側（`wrongSide`，取代 `toggled`）。沒看到按下是 `ShiftTap` 被重設，或啟用時 Shift 已按著；兩個 Shift 先後按下時第二次按下取代第一次的紀錄，結果是 `otherKeyReleased` 再 `noPress`。被 `keyDown` 打斷優先於任何原因：打斷了就不記。切換與否和加紀錄之前完全相同（「打過鍵」的標記只決定記不記，不影響切換）。
 
-**`route` 的判讀**　與下述 `flags` 共用啟用區間、診斷開關與安全輸入保護。單按 Shift 切換關閉時仍可記錄。每個 session 獨立保留最後一次 `keyDown` 的結果，沒有逐鍵事件、按鍵時間或次數。Shift 等修飾鍵變化不覆蓋結果。重複啟用沿用原區間，無啟用或無停用則沒有摘要。重入時只更新原區間，避免舊回呼覆蓋較新的結果。
+**`route` 的判讀**　取得擁有權後、讀取 bundle ID 前開始觀察，讓查詢期間重入的按鍵也能納入摘要。若舊查詢被取代，`superseded` 可取代該次 `activate` 紀錄。與下述 `flags` 共用啟用區間、診斷開關與安全輸入保護。單按 Shift 切換關閉時仍可記錄。每個 session 獨立保留最後一次 `keyDown` 的結果，沒有逐鍵事件、按鍵時間或次數。Shift 等修飾鍵變化不覆蓋結果。重複啟用沿用原區間，無啟用或無停用則沒有摘要。重入時只更新原區間，避免舊回呼覆蓋較新的結果。
 
 - `unseen` 表示整段未收到 `keyDown`，不能推論使用者一定按過鍵。`pending` 表示停用時回呼尚未返回。
 - `handled` 表示回傳 true，不保證宿主已顯示組字。回傳 false 時，引擎不存在記 `unavailable`，英數模式下由 `asciiSpacing` 放行記 `ascii`，送往核心的按鍵帶 Caps Lock 記 `caps`，其餘記 `passed`。
