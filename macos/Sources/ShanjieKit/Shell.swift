@@ -1072,6 +1072,9 @@ public final class Shell {
     /// The owning session. "Still valid" means this weak reference is not nil; an address
     /// (ObjectIdentifier) is never used, as a freed controller's address can be reused.
     weak var owner: Session?
+    // IMK can reenter during synchronous client queries, even on the main thread.
+    // Identity alone misses a deactivate/activate of the same controller.
+    fileprivate var focusRevision: UInt64 = 0
     /// Whether the composition (as last applied to a client) is non-empty. Its end lets a finished pack build take over (`scheduleInstall`).
     var composing = false {
         didSet { if !composing && oldValue { scheduleInstall() } }
@@ -2224,11 +2227,9 @@ public final class Session {
         // docs/spec/english-mixed.md §10.3: the key is handled as usual first; the window (when armed) shows after it.
         defer { shell.showEnglishNoticeIfArmed(caret: currentLineRect()) }
         shell.shiftTap.keyDown(shiftHeld: event?.modifierFlags.contains(.shift) ?? false)  // docs/spec/keys-and-composition.md §9.1: a key between Shift's press and release spoils the tap
-        if claim() {
-            let bundle = client.bundleIdentifier  // a synchronous IPC: read once for both
-            shell.diag.record(.owner(bundle: DiagLog.clean(bundle)))
-            applyProfile(bundle: bundle)
-            syncAscii(bundle: bundle)
+        guard let claimed = claim() else { return false }
+        if claimed {
+            guard syncFocus(claimed: true, activating: false) else { return false }
             shell.lastTypingAt = nil  // docs/spec/english-mixed.md §11: an owner change without activateServer counts too
             // docs/spec/english-mixed.md §10.3: for the notice too. Measured in a tart VM (2026-11-05): right after the process
             // starts, the app being typed in gets its keys with no activateServer, so arming only on activate never showed it.
@@ -2351,14 +2352,19 @@ public final class Session {
     /// the abbreviation composer) the composition is sent first, without its unfinished syllable (reset mode 2). The hint shows which one
     /// (docs/spec/keys-and-composition.md §9.4).
     private func toggleAscii() {
-        let bundle = client.bundleIdentifier  // a synchronous IPC: read once
-        if claim() {
+        let before = shell.focusRevision
+        let bundle = client.bundleIdentifier
+        guard before == shell.focusRevision, let claimed = claim() else { return }
+        let revision = shell.focusRevision
+        if claimed {
             shell.diag.record(.owner(bundle: DiagLog.clean(bundle)))
             applyProfile(bundle: bundle)
+            guard revision == shell.focusRevision else { return }
         }
         let app = asciiApp(bundle)
         let on = !shell.asciiApps.contains(app)
         if on && shell.composing && !shell.asciiOn { finish(mode: 2) }
+        guard revision == shell.focusRevision else { return }
         if on { shell.asciiApps.insert(app) } else { shell.asciiApps.remove(app) }
         pushAscii(on)
         shell.lastTypingAt = shell.idleClock()  // docs/spec/english-mixed.md §11: this hint already shows the mode
@@ -2417,20 +2423,42 @@ public final class Session {
     }
 
     /// docs/spec/macos-shell.md §2.2 order: ownership first, then the profile for this client's app.
-    public func activate() {
-        let claimed = claim()
+    /// Apply the profile and mode only while this handoff is current. Client
+    /// callbacks can change focus both in bundleIdentifier and in apply().
+    private func syncFocus(claimed: Bool, activating: Bool) -> Bool {
+        let revision = shell.focusRevision
         let bundle = client.bundleIdentifier
+        func stillCurrent() -> Bool {
+            guard revision == shell.focusRevision, shell.owner === self else {
+                if activating { shell.diag.record(.superseded(bundle: DiagLog.clean(bundle))) }
+                return false
+            }
+            return true
+        }
+        guard stillCurrent() else { return false }
         if claimed { shell.diag.record(.owner(bundle: DiagLog.clean(bundle))) }
         applyProfile(bundle: bundle)
+        guard stillCurrent() else { return false }
         syncAscii(bundle: bundle)
-        shell.diag.record(.activate(bundle: DiagLog.clean(bundle), owner: shell.owner === self, english: shell.engineAscii))
+        guard stillCurrent() else { return false }
+        if activating {
+            shell.diag.record(.activate(bundle: DiagLog.clean(bundle), owner: true, english: shell.engineAscii))
+        }
+        return true
+    }
+
+    public func activate() {
+        shell.focusRevision &+= 1
+        guard let claimed = claim() else { return }
         shell.flagsBegin(self)
+        guard syncFocus(claimed: claimed, activating: true) else { return }
         shell.lastTypingAt = nil  // docs/spec/english-mixed.md §11: the next typing key shows the mode (only while the toggle is on)
         shell.armEnglishNotice()  // docs/spec/english-mixed.md §10.3
     }
 
     /// Only the owner acts; a late call from any other controller does nothing at all.
     public func deactivate() {
+        if shell.owner === self { shell.focusRevision &+= 1 }
         hideCompositionCaret()
         spacingPrev = nil
         shell.hideEnglishNotice()  // docs/spec/english-mixed.md §10.3: any deactivate, owner or not, only hides the window
@@ -2483,12 +2511,15 @@ public final class Session {
     /// docs/spec/macos-shell.md §2.2: a composition owned by another session goes back to that session's client if it
     /// is still alive, else it is discarded; then this session becomes the owner. Returns whether
     /// the owner changed.
-    @discardableResult
-    func claim() -> Bool {
+    // nil means another activation interrupted the handoff. Do not reclaim it.
+    private func claim() -> Bool? {
         guard shell.owner !== self else { return false }
         if shell.composing {
+            let revision = shell.focusRevision
             if let previous = shell.owner { previous.finish(mode: 0) } else { shell.discardOrphan() }
+            guard revision == shell.focusRevision else { return nil }
         }
+        shell.focusRevision &+= 1
         shell.owner?.spacingPrev = nil
         spacingPrev = nil
         shell.owner = self
@@ -2690,9 +2721,11 @@ public final class Session {
     /// own client, so `applyProfile` recomputes only this session's profile. The bundle ID is read once (a
     /// synchronous IPC) and passed on. Nothing to store without a bundle ID, and the item is greyed outside `auto`.
     func toggleAppChat() {
-        guard let bundle = client.bundleIdentifier, !bundle.isEmpty, shell.profileMode == .auto else { return }
+        let revision = shell.focusRevision
+        guard let bundle = client.bundleIdentifier, !bundle.isEmpty, shell.profileMode == .auto,
+              revision == shell.focusRevision, let claimed = claim() else { return }
         shell.setAppProfile(bundle, profile(for: bundle) == Shell.chat ? Shell.formal : Shell.chat)
-        if claim() { shell.diag.record(.owner(bundle: DiagLog.clean(bundle))) }
+        if claimed { shell.diag.record(.owner(bundle: DiagLog.clean(bundle))) }
         applyProfile(bundle: bundle)
         shell.changed()
     }

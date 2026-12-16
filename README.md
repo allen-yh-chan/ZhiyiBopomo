@@ -58,6 +58,8 @@ make zhiyi-bopomo-check
 
 若每個 App 都切不過去，先關閉大寫鎖定並離開密碼欄。選單是「知」卻輸出數字時，請先[檢查安全輸入及組字狀態](ZhiyiBopomo.md#選單是知但仍輸出數字)。曾安裝舊版知意的 Mac，可執行 `swift scripts/zhiyi-registration.swift` 檢查系統登錄。只有顯示 `LEGACY_BUNDLE` 時才執行 `swift scripts/zhiyi-registration.swift --repair`，再切回知意，按數字列的 `2` 確認出現「ㄉ」。詳見[新舊識別碼混用](ZhiyiBopomo.md#新舊識別碼混用)。
 
+若切到另一個 App 再回來就恢復，請在重啟前查看[焦點切換診斷](ZhiyiBopomo.md#切回輸入框就恢復)。知意會忽略已被新焦點取代的啟用結果，避免把上一個欄位的英數狀態套回來。
+
 若「文字編輯」能打中文，但其他 App 不行，先點進受影響 App 的文字欄位，讓它保持執行。從專案根目錄執行唯讀檢查，可將參數換成其他程序名稱。
 
 ```sh
@@ -72,7 +74,7 @@ python3 -B tools/zhiyi_input_check.py LINE Telegram "Microsoft Outlook"
 
 ## 選字、隱私與平台
 
-- **選字**　使用本機詞庫、語言模型與選字記憶。供應前文的欄位可協助判斷語境，密碼欄位或限制讀取的 App 無法提供相同效果。詳見[選字評測與誤選案例](eval/zhiyi-bopomo/README.md)。
+- **選字**　使用本機詞庫、語言模型與選字記憶。供應前文的欄位可協助判斷語境，密碼欄位或限制讀取的 App 無法提供相同效果。詳見[選字評測與誤選案例](eval/zhiyi-bopomo/README.md)與[知意選字研究與重現步驟](docs/research/README.md)。
 - **隱私**　輸入內容不會送到遠端模型。回報問題時請使用去識別化的例句，不要附上個人學習檔。
 - **[Zhiyi Core](core/README.md)**　可單獨建置的 Rust 選字引擎，含最小範例與跨平台驗證步驟。iOS 和 Android 仍待鍵盤介面整合。
 - **Windows**　共用 Rust 核心，知意的 Windows 輸入法尚未發行。詳見[Windows 驗證與發布前準備](ZhiyiBopomo.md#windows-與後續發布)。
