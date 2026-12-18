@@ -33,7 +33,15 @@ public final class DiagLog {
         case unseen, pending, unavailable, handled, ascii, caps, passed
     }
 
+    public enum Recovery: String {
+        case noticeOn, noticeOff, scheduled, frontChanged, detached, transient, delivered
+        case offered, accepted, inactive, skipped, attempted, returnConfirmed, returnFailed
+    }
+
+    package func recordRecovery(_ decision: Recovery) { record(.recovery(decision)) }
+
     public enum Event: Equatable {
+        case recovery(Recovery)
         /// A Shift release that `ShiftTap` decided on; `right` is keyCode 60.
         case shift(right: Bool, outcome: ShiftTap.Outcome)
         case toggle(bundle: String, english: Bool, hintShown: Bool)
@@ -58,6 +66,7 @@ public final class DiagLog {
             case .owner(let b): return "owner \(b)"
             case .ascii(let b, let en): return "ascii \(b) \(lang(en))"
             case .route(let b, let outcome): return "route \(b) \(outcome.rawValue)"
+            case .recovery(let decision): return "recovery \(decision.rawValue)"
             case .flags(let b, let d): return "flags \(b) \(d.rawValue)"
             }
         }

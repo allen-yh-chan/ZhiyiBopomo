@@ -6,6 +6,21 @@ import XCTest
 /// docs/spec/macos-shell.md §13: the in-memory diagnostic log.
 @MainActor
 final class DiagLogTests: XCTestCase {
+    func testRecoveryDecisionsRespectDiagnosticPreference() {
+        let log = DiagLog(store: MemoryDiagLogStore())
+        log.recordRecovery(.noticeOn)
+        log.recordRecovery(.scheduled)
+        log.recordRecovery(.detached)
+        log.recordRecovery(.attempted)
+        let lines = log.export(version: "test").split(separator: "\n").dropFirst()
+        XCTAssertEqual(lines.map { $0.split(separator: " ").suffix(2).joined(separator: " ") },
+                       ["recovery noticeOn", "recovery scheduled", "recovery detached", "recovery attempted"])
+        log.enabled = false
+        log.recordRecovery(.noticeOff)
+        log.enabled = true
+        XCTAssertTrue(log.isEmpty)
+    }
+
     private var resources: URL!
     private var time: TimeInterval = 100
     private var uptimeNow: TimeInterval = 0
