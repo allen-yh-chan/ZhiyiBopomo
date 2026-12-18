@@ -304,6 +304,7 @@ private struct SidebarIconLink: View {
 /// One page's controls, system controls only; each control writes through `SettingsModel`. The sections are the single
 /// form's (docs/spec/macos-shell.md §9.3), grouped by page.
 struct SettingsPageForm: View {
+    @AppStorage(ConnectionRecovery.preference) private var reconnect = false
     /// Chosen to fit the controls and their labels on one line each; not measured against any reference.
     static let formWidth: CGFloat = 420
     /// Icon-to-slider gap, Syrtis's value (TokenBar GlassTintControl.swift `HStack(spacing: 8)`); not measured.
@@ -466,6 +467,11 @@ struct SettingsPageForm: View {
                     .disabled(!model.shiftSideEnabled)
                     Text(MenuEntry.Text.shiftToggleNote)
                         .font(.caption).foregroundStyle(.secondary)
+                    if ZhiyiBopomo.isInputMethod {
+                        Toggle("切換到知意時嘗試自動重連（實驗功能）", isOn: $reconnect)
+                        Text("未連線或 4 秒內重選且未收到按鍵時，會短暫切換焦點。切入後 15 秒內若系統有鍵盤活動但知意未收到按鍵，會提示你點一下重連。不讀取按鍵內容。預設關閉。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     // docs/spec/english-mixed.md §9, §11: always enabled, independent of the 中英混打 switch.
                     Toggle(MenuEntry.Text.spacing, isOn: Binding(get: { model.spacing }, set: { model.setSpacing($0) }))
                     Text(MenuEntry.Text.spacingNote)
@@ -556,7 +562,7 @@ struct SettingsPageForm: View {
             case .diagnostics:
                 Section("診斷") {
                     Toggle("記錄偶發問題的診斷資料", isOn: Binding(get: { model.diagLog }, set: { model.setDiagLog($0) }))
-                    Text("只存在這台 Mac 的記憶體裡，不會自動送出。紀錄留到輸入法結束，可能涵蓋好幾天。記錄 Shift 判斷、切換中英、換 App 的時間與識別碼，以及每段啟用期間最後一次按鍵的處理結果與修飾鍵送達情形。不記文字、鍵碼或次數。偵測到安全輸入時略過該段按鍵摘要及當下的 Shift 判斷，仍記錄中英切換。")
+                    Text("只存在這台 Mac 的記憶體裡，不會自動送出。紀錄留到輸入法結束，可能涵蓋好幾天。記錄 Shift 判斷、切換中英、換 App 的時間與識別碼、重連判斷，以及每段啟用期間最後一次按鍵的處理結果與修飾鍵送達情形。不記文字、鍵碼或次數。偵測到安全輸入時略過該段按鍵摘要及當下的 Shift 判斷，仍記錄中英切換。")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("複製診斷紀錄…") { model.openDiagPreview() }
                         .disabled(model.diagLogEmpty)

@@ -33,15 +33,24 @@ final class ZhiyiBopomoInputController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        MainActor.assumeIsolated { session.handle(event) }
+        MainActor.assumeIsolated {
+            if event?.type == .keyDown { ConnectionRecovery.shared.connected(self, keyReceived: true) }
+            return session.handle(event)
+        }
     }
 
     override func activateServer(_ sender: Any!) {
-        MainActor.assumeIsolated { session.activate() }
+        MainActor.assumeIsolated {
+            ConnectionRecovery.shared.connected(self)
+            session.activate()
+        }
     }
 
     override func deactivateServer(_ sender: Any!) {
-        MainActor.assumeIsolated { session.deactivate() }
+        MainActor.assumeIsolated {
+            ConnectionRecovery.shared.disconnected(self)
+            session.deactivate()
+        }
     }
 
     override func commitComposition(_ sender: Any!) {
