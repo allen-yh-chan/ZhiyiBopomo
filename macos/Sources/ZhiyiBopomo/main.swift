@@ -410,6 +410,7 @@ func runServer() -> Never {
     App.shell?.onOpenSettings = { settings.show() }
     App.shell?.onOpenCandidateSettings = { settings.show(page: .candidates) }  // docs/spec/english-mixed.md §10.3
     updates.closeSettings = { settings.close() }
+    ConnectionRecovery.shared.start()
     withExtendedLifetime((server, updater, notifier)) { app.run() }
     exit(0)
 }

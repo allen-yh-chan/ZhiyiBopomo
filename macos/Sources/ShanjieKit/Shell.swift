@@ -1076,7 +1076,7 @@ public final class Shell {
     // Identity alone misses a deactivate/activate of the same controller.
     fileprivate var focusRevision: UInt64 = 0
     /// Whether the composition (as last applied to a client) is non-empty. Its end lets a finished pack build take over (`scheduleInstall`).
-    var composing = false {
+    package internal(set) var composing = false {
         didSet { if !composing && oldValue { scheduleInstall() } }
     }
     /// The last `lineRect` answer and the preedit and cursor it was asked for. Asking the client is a
