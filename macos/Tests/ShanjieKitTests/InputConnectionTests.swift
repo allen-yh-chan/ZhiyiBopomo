@@ -274,6 +274,75 @@ extension InputConnectionTestsForOffer {
         XCTAssertTrue(state.consume())
     }
 
+    /// A field blur can clear the controller before that late notice. It still is not a user action.
+    func testLateNoticeAfterABlurNeverMovesFocus() {
+        let start = ContinuousClock.now
+        for delivered in [false, true] {
+            var state = InputConnection(selected: false)
+            state.connected(self)
+            state.confirmSelected(pid: 42, now: start)
+            state.offered(pid: 42, now: start + .seconds(5))
+            if delivered { state.connected(self, keyReceived: true) }
+            state.disconnected(self, transient: false)
+            XCTAssertFalse(state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(6)))
+            XCTAssertFalse(state.consume())
+        }
+        // A key alone proves the selection, even before anything has confirmed it.
+        var state = InputConnection(selected: false)
+        state.connected(self, keyReceived: true)
+        state.disconnected(self, transient: false)
+        XCTAssertFalse(state.changed(selected: true, eligible: true, pid: 42, now: start))
+        XCTAssertFalse(state.consume())
+    }
+
+    /// Leaving after the entry notice was lost, with each order of notice, resample and deactivation.
+    func testLeavingIsSeenInEveryOrder() {
+        let start = ContinuousClock.now
+        for order in ["deactivateFirst", "noticeFirst", "staleThenSettled", "deactivateLast"] {
+            var state = InputConnection(selected: false)
+            state.connected(self)
+            state.confirmSelected(pid: 42, now: start)
+            state.offered(pid: 42, now: start + .seconds(5))
+            if order == "deactivateFirst" { state.disconnected(self, transient: false) }
+            _ = state.changed(selected: order == "staleThenSettled", eligible: true, pid: 42, now: start + .seconds(6))
+            if order == "noticeFirst" { state.disconnected(self, transient: false) }
+            _ = state.changed(selected: false, eligible: true, pid: 42, settled: true, now: start + .milliseconds(6080))
+            state.disconnected(self, transient: false)
+            XCTAssertFalse(state.consume(), order)
+            XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(8)), order)
+            state.connected(self)
+            XCTAssertTrue(state.acceptedOffer, order)
+            XCTAssertTrue(state.consume(), order)
+        }
+    }
+
+    /// A stale reading of ABC that is corrected by the next one is not leaving.
+    func testStaleABCReadingWithALiveControllerDoesNotAnswerTheOffer() {
+        let start = ContinuousClock.now
+        var state = InputConnection(selected: true)
+        state.connected(self)
+        state.offered(pid: 42, now: start)
+        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(5))
+        _ = state.changed(selected: true, eligible: true, pid: 42, settled: true, now: start + .milliseconds(5080))
+        XCTAssertFalse(state.acceptedOffer)
+    }
+
+    func testConfirmedSelectionKeepsTheRapidRetry() {
+        let start = ContinuousClock.now
+        var state = InputConnection(selected: false)
+        state.confirmSelected(pid: 42, now: start)
+        XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42), "No controller: the notice must still count")
+        state = InputConnection(selected: false)
+        state.connected(self)
+        state.confirmSelected(pid: 42, now: start)
+        XCTAssertFalse(state.consume())
+        state.disconnected(self, transient: false)
+        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
+        _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(2))
+        state.connected(self)
+        XCTAssertTrue(state.consume())
+    }
+
     func testNoticeAfterTheFirstKeyStartsNothing() {
         let start = ContinuousClock.now
         var state = InputConnection(selected: false)

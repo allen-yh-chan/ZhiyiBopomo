@@ -79,6 +79,7 @@ final class ConnectionRecovery {
                     guard self.selected else { refusal = .unselected; continue }
                     guard let client = NSWorkspace.shared.frontmostApplication,
                           self.eligible(client) else { refusal = .ineligible; continue }
+                    self.state.confirmSelected(pid: client.processIdentifier)
                     self.watch(client, start: start)
                     self.trace(.watching)
                     return
@@ -147,7 +148,7 @@ final class ConnectionRecovery {
         }
         let client = NSWorkspace.shared.frontmostApplication
         guard state.changed(selected: on, eligible: client.map(eligible) == true, pid: client?.processIdentifier,
-                            lastKeyAge: Self.lastKeyAge),
+                            lastKeyAge: Self.lastKeyAge, settled: !notified),
               let client else { return }
         watch(client)
         trace(.scheduled)

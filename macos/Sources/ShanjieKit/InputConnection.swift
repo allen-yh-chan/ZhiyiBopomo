@@ -34,6 +34,14 @@ package struct InputConnection {
         offer = (pid, now, false)
     }
 
+    /// The system says this mode is selected while a controller is live, but the notice has not arrived.
+    /// Adopt the fact, so that a late notice of the same selection changes nothing. Schedules nothing.
+    package mutating func confirmSelected(pid: Int32, now: ContinuousClock.Instant = .now) {
+        guard !selected, current != nil else { return }
+        selected = true
+        firstSelection = (pid, now)
+    }
+
     package init(selected: Bool, startupPID: Int32? = nil, now: ContinuousClock.Instant = .now) {
         self.selected = selected
         // The selection may have launched this process before observers existed.
@@ -44,10 +52,11 @@ package struct InputConnection {
     /// True schedules a check, not an immediate focus change. Activation can be transient.
     /// `lastKeyAge` is how long ago any key went down. It matters when leaving: without typing in between,
     /// a quick reselection is not a retry, and keys typed in the other source do not count.
+    /// `settled` is a reading taken after the notice; the one taken with it can still be the previous source.
     package mutating func changed(selected: Bool, eligible: Bool, pid: Int32? = nil, lastKeyAge: TimeInterval = 0,
-                                  now: ContinuousClock.Instant = .now) -> Bool {
-        // With the controller gone, this is the switch itself and not a stale sample.
-        if !selected, current == nil { offer?.left = true }
+                                  settled: Bool = false, now: ContinuousClock.Instant = .now) -> Bool {
+        // With the controller gone or the reading settled, this is the switch itself and not a stale sample.
+        if !selected, settled || current == nil { offer?.left = true }
         guard selected != self.selected else { return false }
         self.selected = selected
         acceptedOffer = false
@@ -64,12 +73,6 @@ package struct InputConnection {
                 $0.left && $0.pid == pid && now - $0.time <= Self.offerLifetime
             } == true
             offer = nil
-            // The notice came after the first key: this connection already works.
-            if current != nil, delivered {
-                firstSelection = nil
-                pending = false
-                return false
-            }
             guard eligible, let pid else { return pending }
             if accepted {
                 retry = true
@@ -98,6 +101,8 @@ package struct InputConnection {
         current = controller
         delivered = keyReceived
         if keyReceived {
+            // A key can only arrive while this mode is selected, whether or not the notice has come.
+            selected = true
             pending = false
             cancelRetry()
         }
