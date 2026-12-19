@@ -329,6 +329,19 @@ extension InputConnectionTestsForOffer {
         XCTAssertFalse(state.acceptedOffer)
     }
 
+    /// Found by the check after activation, then the field changes and its controller comes and goes at once.
+    func testTransientFieldAfterTheCheckNeverMovesFocus() {
+        var state = InputConnection(selected: false)
+        state.connected(self)
+        XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42, settled: true))
+        state.connectionConfirmed()
+        let next = NSObject()
+        state.connected(next)
+        state.disconnected(self)
+        state.disconnected(next, transient: true)
+        XCTAssertFalse(state.consume())
+    }
+
     /// The check after activation can see the second selection before its notice does.
     func testCheckBeforeTheNoticeKeepsTheRapidRetryAndTheAnswer() {
         let start = ContinuousClock.now
@@ -342,6 +355,7 @@ extension InputConnectionTestsForOffer {
             _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(2))
             state.connected(self)
             XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42, settled: true, now: start + .seconds(3)))
+            state.connectionConfirmed()
             XCTAssertFalse(state.changed(selected: true, eligible: true, pid: 42, now: start + .milliseconds(3010)))
             XCTAssertEqual(state.acceptedOffer, offered)
             XCTAssertTrue(state.consume())

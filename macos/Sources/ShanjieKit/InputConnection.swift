@@ -80,6 +80,12 @@ package struct InputConnection {
         return pending
     }
 
+    /// The selection was found by checking a live controller, so a missing connection is already ruled out.
+    /// Only an accepted offer or a quick reselection may still reconnect.
+    package mutating func connectionConfirmed() {
+        if current != nil, !retry { pending = false }
+    }
+
     // An IMK deactivation can be the only notification of a switch to ABC.
     // This check may clear a stale selection but must never start recovery.
     package mutating func correctMissedExit(stillSelected: Bool, eligible: Bool, pid: Int32?,

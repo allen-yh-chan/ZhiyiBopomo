@@ -81,6 +81,7 @@ final class ConnectionRecovery {
                           self.eligible(client) else { refusal = .ineligible; continue }
                     // Stands in for a late or lost notice, which then changes nothing when it comes.
                     self.observeSelection()
+                    self.state.connectionConfirmed()
                     self.watch(client, start: start)
                     self.trace(.watching)
                     return
