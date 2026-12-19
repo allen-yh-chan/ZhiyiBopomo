@@ -35,7 +35,7 @@ public final class DiagLog {
 
     public enum Recovery: String {
         case noticeOn, noticeOff, scheduled, frontChanged, detached, transient, delivered
-        case offered, accepted, inactive, skipped, attempted, returnConfirmed, returnFailed
+        case watching, unselected, ineligible, offered, accepted, inactive, skipped, attempted, returnConfirmed, returnFailed
     }
 
     package func recordRecovery(_ decision: Recovery) { record(.recovery(decision)) }

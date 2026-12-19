@@ -469,7 +469,7 @@ struct SettingsPageForm: View {
                         .font(.caption).foregroundStyle(.secondary)
                     if ZhiyiBopomo.isInputMethod {
                         Toggle("切換到知意時嘗試自動重連（實驗功能）", isOn: $reconnect)
-                        Text("未連線或 4 秒內重選且未收到按鍵時，會短暫切換焦點。切入後 15 秒內若系統有鍵盤活動但知意未收到按鍵，會提示你點一下重連。不讀取按鍵內容。預設關閉。")
+                        Text("未連線時，或打字後知意沒收到按鍵、4 秒內又重選時，會短暫切換焦點。切入知意或輸入欄重新啟用後 10 分鐘內，若系統有鍵盤活動但知意未收到按鍵，會提示你重連，點一下或切到 ABC 再切回來即可。不讀取按鍵內容。預設關閉。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     // docs/spec/english-mixed.md §9, §11: always enabled, independent of the 中英混打 switch.
