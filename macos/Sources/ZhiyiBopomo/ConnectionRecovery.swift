@@ -108,11 +108,15 @@ final class ConnectionRecovery {
             guard let self, self.enabled else { return }
             let app = NSWorkspace.shared.frontmostApplication
             if self.state.correctMissedExit(stillSelected: self.selected, eligible: app.map(self.eligible) == true,
-                                            pid: app?.processIdentifier) {
+                                            pid: app?.processIdentifier, lastKeyAge: Self.lastKeyAge) {
                 self.attempt?.cancel()
                 self.attempt = nil
             }
         }
+    }
+
+    private static var lastKeyAge: TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
     }
 
     private func eligible(_ app: NSRunningApplication) -> Bool {
@@ -142,12 +146,12 @@ final class ConnectionRecovery {
             attempt = nil
         }
         let client = NSWorkspace.shared.frontmostApplication
-        let keyAge = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         guard state.changed(selected: on, eligible: client.map(eligible) == true, pid: client?.processIdentifier,
-                            lastKeyAge: keyAge),
+                            lastKeyAge: Self.lastKeyAge),
               let client else { return }
         watch(client)
         trace(.scheduled)
+        if state.acceptedOffer { trace(.accepted) }
         attempt = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self, !Task.isCancelled else { return }
@@ -224,13 +228,13 @@ extension ConnectionRecovery {
                 guard let self, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 guard self.eligible(app), NSWorkspace.shared.frontmostApplication == app,
-                      self.selected, self.state.current != nil else { self.stopWatching(); return }
+                      self.selected, self.state.awaitingFirstKey else { self.stopWatching(); return }
                 if let shownAt {
                     if now - shownAt >= 12 { self.stopWatching(); return }
                     continue
                 }
                 guard now - start <= DeliverySample.window else { self.stopWatching(); return }
-                let age = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+                let age = Self.lastKeyAge
                 let modifierAge = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .flagsChanged)
                 let held = !CGEventSource.flagsState(.combinedSessionState)
                     .isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate])
@@ -270,6 +274,7 @@ extension ConnectionRecovery {
     private func acceptOffer(_ panel: NSPanel) {
         guard offer === panel, let app = offeredClient else { return }
         stopWatching()
+        state.cancelRetry()  // One offer, one reconnect: a later switch must not accept it again.
         Task { @MainActor in
             guard self.eligible(app), NSWorkspace.shared.frontmostApplication == app,
                   self.selected, self.state.current != nil else { return }

@@ -237,12 +237,55 @@ extension InputConnectionTestsForOffer {
         XCTAssertFalse(state.consume())
         XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(12)))
         state.connected(self)
+        XCTAssertTrue(state.acceptedOffer)
         XCTAssertTrue(state.consume())
         XCTAssertFalse(state.consume())
+        state.disconnected(self, transient: false)
         _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(22))
         _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(28))
         state.connected(self)
         XCTAssertFalse(state.consume(), "One offer, one reconnect")
+    }
+
+    /// IMK can activate, and even lead to an offer, before the notice of that same selection arrives.
+    func testLateNoticeOfTheSameSelectionIsNotAnAnswerToTheOffer() {
+        let start = ContinuousClock.now
+        for staleReading in [false, true] {
+            var state = InputConnection(selected: false)
+            state.connected(self)
+            state.offered(pid: 42, now: start)
+            if staleReading { _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1)) }
+            _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(2))
+            XCTAssertFalse(state.acceptedOffer)
+            XCTAssertFalse(state.consume(), "The user did nothing")
+        }
+    }
+
+    /// The same, but the notice of entering was lost: leaving and coming back is still an answer.
+    func testLeavingAndReturningAnswersTheOfferEvenIfTheEntryNoticeWasLost() {
+        let start = ContinuousClock.now
+        var state = InputConnection(selected: false)
+        state.connected(self)
+        state.offered(pid: 42, now: start)
+        state.disconnected(self, transient: false)
+        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(2))
+        _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(3))
+        state.connected(self)
+        XCTAssertTrue(state.consume())
+    }
+
+    func testNoticeAfterTheFirstKeyStartsNothing() {
+        let start = ContinuousClock.now
+        var state = InputConnection(selected: false)
+        state.connected(self)
+        state.connected(self, keyReceived: true)
+        XCTAssertFalse(state.changed(selected: true, eligible: true, pid: 42, now: start))
+        XCTAssertFalse(state.consume())
+        state.disconnected(self, transient: false)
+        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
+        _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(2))
+        state.connected(self)
+        XCTAssertFalse(state.consume(), "The first selection did receive a key")
     }
 
     func testRapidReselectionWithoutTypingNeverMovesFocus() {
@@ -252,8 +295,9 @@ extension InputConnectionTestsForOffer {
             _ = state.changed(selected: true, eligible: true, pid: 42, lastKeyAge: 60, now: start)
             state.connected(self)
             XCTAssertFalse(state.consume())
-            _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
-            _ = state.changed(selected: true, eligible: true, pid: 42, lastKeyAge: lastKeyAge, now: start + .seconds(2))
+            _ = state.changed(selected: false, eligible: true, pid: 42, lastKeyAge: lastKeyAge, now: start + .seconds(2))
+            // Typed in ABC just before coming back: not a key this input method missed.
+            _ = state.changed(selected: true, eligible: true, pid: 42, lastKeyAge: 0.1, now: start + .seconds(3))
             state.connected(self)
             XCTAssertEqual(state.consume(), retries)
         }
@@ -267,6 +311,7 @@ extension InputConnectionTestsForOffer {
             state.offered(pid: 42, now: start)
             if reason == "key" { state.connected(self, keyReceived: true) }
             if reason == "frontChanged" { state.cancelRetry() }
+            state.disconnected(self, transient: false)
             _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
             _ = state.changed(selected: true, eligible: reason != "ineligible", pid: reason == "otherApp" ? 99 : 42,
                               now: start + .seconds(reason == "expired" ? 16 : 2))

@@ -14,7 +14,11 @@ package struct InputConnection {
     private var pending = false
     private var firstSelection: (pid: Int32, time: ContinuousClock.Instant)?
     private var retry = false
-    private var offer: (pid: Int32, time: ContinuousClock.Instant)?
+    /// `left` becomes true only once the user has really switched away. A late notice for the selection that
+    /// led to the offer also looks like a switch to this mode, and must not be taken as an answer.
+    private var offer: (pid: Int32, time: ContinuousClock.Instant, left: Bool)?
+    /// The check scheduled last came from an accepted offer, not from a quick reselection.
+    package private(set) var acceptedOffer = false
     /// Little longer than the offer stays on screen, so an ignored offer does not affect a later switch.
     package static let offerLifetime: Duration = .seconds(15)
 
@@ -27,7 +31,7 @@ package struct InputConnection {
     /// The reconnect offer is on screen. Switching away and back to this mode in the same app then
     /// counts as accepting it once. Showing the offer by itself never schedules anything.
     package mutating func offered(pid: Int32, now: ContinuousClock.Instant = .now) {
-        offer = (pid, now)
+        offer = (pid, now, false)
     }
 
     package init(selected: Bool, startupPID: Int32? = nil, now: ContinuousClock.Instant = .now) {
@@ -38,11 +42,15 @@ package struct InputConnection {
     }
 
     /// True schedules a check, not an immediate focus change. Activation can be transient.
-    /// `lastKeyAge` is how long ago any key went down; a quick reselection without typing is not a retry.
+    /// `lastKeyAge` is how long ago any key went down. It matters when leaving: without typing in between,
+    /// a quick reselection is not a retry, and keys typed in the other source do not count.
     package mutating func changed(selected: Bool, eligible: Bool, pid: Int32? = nil, lastKeyAge: TimeInterval = 0,
                                   now: ContinuousClock.Instant = .now) -> Bool {
+        // With the controller gone, this is the switch itself and not a stale sample.
+        if !selected, current == nil { offer?.left = true }
         guard selected != self.selected else { return false }
         self.selected = selected
+        acceptedOffer = false
         // Only a second, explicit selection can retry a live but silent controller.
         // A normal selection followed by idle time never moves focus.
         if !eligible || pid != firstSelection?.pid { firstSelection = nil }
@@ -50,15 +58,24 @@ package struct InputConnection {
         retry = false
         if !selected {
             current = nil
+            if let firstSelection, .seconds(lastKeyAge) >= now - firstSelection.time { self.firstSelection = nil }
         } else {
-            let accepted = eligible && offer.map { $0.pid == pid && now - $0.time <= Self.offerLifetime } == true
+            let accepted = eligible && offer.map {
+                $0.left && $0.pid == pid && now - $0.time <= Self.offerLifetime
+            } == true
             offer = nil
+            // The notice came after the first key: this connection already works.
+            if current != nil, delivered {
+                firstSelection = nil
+                pending = false
+                return false
+            }
             guard eligible, let pid else { return pending }
             if accepted {
                 retry = true
+                acceptedOffer = true
                 firstSelection = nil
-            } else if let firstSelection, now - firstSelection.time <= .seconds(4),
-                      .seconds(lastKeyAge) < now - firstSelection.time {
+            } else if let firstSelection, now - firstSelection.time <= .seconds(4) {
                 retry = true
                 self.firstSelection = nil
             } else {
@@ -70,9 +87,10 @@ package struct InputConnection {
 
     // An IMK deactivation can be the only notification of a switch to ABC.
     // This check may clear a stale selection but must never start recovery.
-    package mutating func correctMissedExit(stillSelected: Bool, eligible: Bool, pid: Int32?) -> Bool {
+    package mutating func correctMissedExit(stillSelected: Bool, eligible: Bool, pid: Int32?,
+                                            lastKeyAge: TimeInterval = 0) -> Bool {
         guard selected, current == nil, !stillSelected else { return false }
-        _ = changed(selected: false, eligible: eligible, pid: pid)
+        _ = changed(selected: false, eligible: eligible, pid: pid, lastKeyAge: lastKeyAge)
         return true
     }
 
