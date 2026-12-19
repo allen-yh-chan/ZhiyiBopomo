@@ -37,7 +37,10 @@ final class ConnectionRecovery {
             self, selector: #selector(frontChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(sourceChanged),
-            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
+            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil,
+            // Once this process has been active (every reconnect does that), AppKit suspends ordinary
+            // distributed notifications and source changes arrive late, stale or not at all.
+            suspensionBehavior: .deliverImmediately)
     }
 
     // A missed switch away must not make the next selection look like a duplicate.
@@ -62,6 +65,27 @@ final class ConnectionRecovery {
         exitCheck = nil
         activationTime = keyReceived ? nil : .now
         state.connected(controller, keyReceived: keyReceived)
+        if !keyReceived, enabled {
+            // Do not query TIS or the front app synchronously in activateServer.
+            // Let queued source and focus changes settle, then verify this activation.
+            let start = ProcessInfo.processInfo.systemUptime
+            Task { [weak self, weak controller] in
+                var refusal = DiagLog.Recovery.ineligible
+                // The source or front app can still be settling at the first look.
+                for delay in [100, 200, 400, 800] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    guard let self, let controller, self.enabled, self.state.current === controller,
+                          self.state.awaitingFirstKey, self.observation == nil else { return }
+                    guard self.selected else { refusal = .unselected; continue }
+                    guard let client = NSWorkspace.shared.frontmostApplication,
+                          self.eligible(client) else { refusal = .ineligible; continue }
+                    self.watch(client, start: start)
+                    self.trace(.watching)
+                    return
+                }
+                self?.trace(refusal)
+            }
+        }
         if keyReceived, let attempt {
             trace(.delivered)
             attempt.cancel()
@@ -118,7 +142,9 @@ final class ConnectionRecovery {
             attempt = nil
         }
         let client = NSWorkspace.shared.frontmostApplication
-        guard state.changed(selected: on, eligible: client.map(eligible) == true, pid: client?.processIdentifier),
+        let keyAge = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        guard state.changed(selected: on, eligible: client.map(eligible) == true, pid: client?.processIdentifier,
+                            lastKeyAge: keyAge),
               let client else { return }
         watch(client)
         trace(.scheduled)
@@ -187,14 +213,14 @@ extension ConnectionRecovery {
         offeredClient = nil
     }
 
-    private func watch(_ app: NSRunningApplication) {
+    private func watch(_ app: NSRunningApplication, start: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         stopWatching()
-        let start = ProcessInfo.processInfo.systemUptime
         observation = Task { [weak self] in
             var sample = DeliverySample()
             var shownAt: TimeInterval?
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                let waited = ProcessInfo.processInfo.systemUptime - start
+                do { try await Task.sleep(for: DeliverySample.interval(elapsed: waited)) } catch { return }
                 guard let self, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 guard self.eligible(app), NSWorkspace.shared.frontmostApplication == app,
@@ -205,7 +231,11 @@ extension ConnectionRecovery {
                 }
                 guard now - start <= DeliverySample.window else { self.stopWatching(); return }
                 let age = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-                if sample.shouldOffer(elapsed: now - start, lastDownAge: age) {
+                let modifierAge = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .flagsChanged)
+                let held = !CGEventSource.flagsState(.combinedSessionState)
+                    .isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate])
+                if sample.shouldOffer(elapsed: now - start, lastDownAge: age,
+                                      lastModifierAge: modifierAge, modifierHeld: held) {
                     self.showOffer(app)
                     shownAt = now
                 }
@@ -233,6 +263,7 @@ extension ConnectionRecovery {
         offer = panel
         offeredClient = app
         panel.orderFrontRegardless()
+        state.offered(pid: app.processIdentifier)
         trace(.offered)
     }
 
@@ -261,8 +292,13 @@ private struct ReconnectButton: View {
                     .background(Color(red: 0.16, green: 0.45, blue: 0.40).gradient,
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityHidden(true)
-                Text("重連知意")
-                    .font(.system(size: 15, weight: .semibold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("重連知意")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("點一下，或切到 ABC 再切回來")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.secondary)

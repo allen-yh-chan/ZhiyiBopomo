@@ -202,6 +202,103 @@ final class InputConnectionTestsForOffer: XCTestCase {
         var sample = DeliverySample()
         XCTAssertFalse(sample.shouldOffer(elapsed: 1, lastDownAge: 0.1))
         XCTAssertFalse(sample.shouldOffer(elapsed: 1.5, lastDownAge: 0.05))
-        XCTAssertFalse(sample.shouldOffer(elapsed: 16, lastDownAge: 1))
+        XCTAssertFalse(sample.shouldOffer(elapsed: DeliverySample.window + 1, lastDownAge: 1))
+    }
+
+    func testTypingLongAfterActivationStillOffers() {
+        var sample = DeliverySample()
+        XCTAssertFalse(sample.shouldOffer(elapsed: 70, lastDownAge: 71))
+        XCTAssertTrue(sample.shouldOffer(elapsed: 72, lastDownAge: 0.5))
+    }
+
+    func testFirstKeyAfterCapsLockSwitchStillOffersWhenBothCountersMoveTogether() {
+        var sample = DeliverySample()
+        XCTAssertTrue(sample.shouldOffer(elapsed: 3, lastDownAge: 0.62, lastModifierAge: 0.615))
+    }
+
+    func testShortcutNeverOffersButTheNextPlainKeyDoes() {
+        var sample = DeliverySample()
+        XCTAssertFalse(sample.shouldOffer(elapsed: 5, lastDownAge: 0.5, lastModifierAge: 0.6, modifierHeld: true))
+        XCTAssertFalse(sample.shouldOffer(elapsed: 5.2, lastDownAge: 0.7, lastModifierAge: 0.1))
+        XCTAssertTrue(sample.shouldOffer(elapsed: 8, lastDownAge: 0.5, lastModifierAge: 2.9))
+    }
+}
+
+extension InputConnectionTestsForOffer {
+    /// The offer was shown, then the user switched to ABC and back: the keyboard way to accept it.
+    func testReselectionAfterAnOfferReconnectsOnce() {
+        let start = ContinuousClock.now
+        var state = InputConnection(selected: true)
+        state.connected(self)
+        state.offered(pid: 42, now: start)
+        XCTAssertFalse(state.consume(), "Showing the offer alone must not move focus")
+        state.disconnected(self, transient: false)
+        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(11))
+        XCTAssertFalse(state.consume())
+        XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(12)))
+        state.connected(self)
+        XCTAssertTrue(state.consume())
+        XCTAssertFalse(state.consume())
+        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(22))
+        _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(28))
+        state.connected(self)
+        XCTAssertFalse(state.consume(), "One offer, one reconnect")
+    }
+
+    func testRapidReselectionWithoutTypingNeverMovesFocus() {
+        let start = ContinuousClock.now
+        for (lastKeyAge, retries) in [(60.0, false), (2.5, false), (1.0, true)] {
+            var state = InputConnection(selected: false)
+            _ = state.changed(selected: true, eligible: true, pid: 42, lastKeyAge: 60, now: start)
+            state.connected(self)
+            XCTAssertFalse(state.consume())
+            _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
+            _ = state.changed(selected: true, eligible: true, pid: 42, lastKeyAge: lastKeyAge, now: start + .seconds(2))
+            state.connected(self)
+            XCTAssertEqual(state.consume(), retries)
+        }
+    }
+
+    func testReselectionAfterAnOfferLeavesOtherCasesAlone() {
+        for reason in ["key", "lateKey", "expired", "otherApp", "frontChanged", "ineligible"] {
+            let start = ContinuousClock.now
+            var state = InputConnection(selected: true)
+            state.connected(self)
+            state.offered(pid: 42, now: start)
+            if reason == "key" { state.connected(self, keyReceived: true) }
+            if reason == "frontChanged" { state.cancelRetry() }
+            _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
+            _ = state.changed(selected: true, eligible: reason != "ineligible", pid: reason == "otherApp" ? 99 : 42,
+                              now: start + .seconds(reason == "expired" ? 16 : 2))
+            state.connected(self, keyReceived: reason == "lateKey")
+            XCTAssertFalse(state.consume(), reason)
+        }
+    }
+
+    func testReactivationWithoutAnotherSourceNoticeCanOfferButNeverReconnect() {
+        var state = InputConnection(selected: false)
+        state.connected(self)
+        XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42))
+        state.disconnected(self, transient: false)
+        _ = state.changed(selected: false, eligible: true, pid: 42)
+        XCTAssertFalse(state.awaitingFirstKey)
+        state.connected(self)
+        XCTAssertTrue(state.awaitingFirstKey)
+        XCTAssertFalse(state.consume())
+        state.connected(self, keyReceived: true)
+        XCTAssertFalse(state.awaitingFirstKey)
+    }
+
+    func testNewActivationTracksOnlyItsOwnController() {
+        var state = InputConnection(selected: true)
+        state.connected(self)
+        state.connected(self, keyReceived: true)
+        let next = NSObject()
+        state.connected(next)
+        state.disconnected(self)
+        XCTAssertTrue(state.awaitingFirstKey)
+        state.disconnected(next)
+        XCTAssertFalse(state.awaitingFirstKey)
+        XCTAssertFalse(state.consume())
     }
 }

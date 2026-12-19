@@ -7,13 +7,27 @@ package struct InputConnection {
     // A stale ABC sample can arrive between IMK activation and deactivation.
     // Keep identity and attachment as one fact until an actual switch away.
     package private(set) weak var current: AnyObject?
+    private var delivered = false
+    // A controller may activate without a corresponding source-change notification.
+    // This permits a passive offer only. It never sets pending or retry.
+    package var awaitingFirstKey: Bool { current != nil && !delivered }
     private var pending = false
     private var firstSelection: (pid: Int32, time: ContinuousClock.Instant)?
     private var retry = false
+    private var offer: (pid: Int32, time: ContinuousClock.Instant)?
+    /// Little longer than the offer stays on screen, so an ignored offer does not affect a later switch.
+    package static let offerLifetime: Duration = .seconds(15)
 
     package mutating func cancelRetry() {
         firstSelection = nil
+        offer = nil
         retry = false
+    }
+
+    /// The reconnect offer is on screen. Switching away and back to this mode in the same app then
+    /// counts as accepting it once. Showing the offer by itself never schedules anything.
+    package mutating func offered(pid: Int32, now: ContinuousClock.Instant = .now) {
+        offer = (pid, now)
     }
 
     package init(selected: Bool, startupPID: Int32? = nil, now: ContinuousClock.Instant = .now) {
@@ -24,7 +38,8 @@ package struct InputConnection {
     }
 
     /// True schedules a check, not an immediate focus change. Activation can be transient.
-    package mutating func changed(selected: Bool, eligible: Bool, pid: Int32? = nil,
+    /// `lastKeyAge` is how long ago any key went down; a quick reselection without typing is not a retry.
+    package mutating func changed(selected: Bool, eligible: Bool, pid: Int32? = nil, lastKeyAge: TimeInterval = 0,
                                   now: ContinuousClock.Instant = .now) -> Bool {
         guard selected != self.selected else { return false }
         self.selected = selected
@@ -35,8 +50,15 @@ package struct InputConnection {
         retry = false
         if !selected {
             current = nil
-        } else if eligible, let pid {
-            if let firstSelection, now - firstSelection.time <= .seconds(4) {
+        } else {
+            let accepted = eligible && offer.map { $0.pid == pid && now - $0.time <= Self.offerLifetime } == true
+            offer = nil
+            guard eligible, let pid else { return pending }
+            if accepted {
+                retry = true
+                firstSelection = nil
+            } else if let firstSelection, now - firstSelection.time <= .seconds(4),
+                      .seconds(lastKeyAge) < now - firstSelection.time {
                 retry = true
                 self.firstSelection = nil
             } else {
@@ -56,6 +78,7 @@ package struct InputConnection {
 
     package mutating func connected(_ controller: AnyObject, keyReceived: Bool = false) {
         current = controller
+        delivered = keyReceived
         if keyReceived {
             pending = false
             cancelRetry()
@@ -79,12 +102,20 @@ package struct InputConnection {
 
 /// Activity is session-wide. It can justify offering help, never taking focus.
 package struct DeliverySample {
-    package static let window: TimeInterval = 15
+    /// Long enough to read a conversation before replying.
+    package static let window: TimeInterval = 600
+    /// Poll quickly at first, then at half the rate.
+    package static func interval(elapsed: TimeInterval) -> Duration { .milliseconds(elapsed < 15 ? 250 : 500) }
     private var offered = false
 
     package init() {}
 
-    package mutating func shouldOffer(elapsed: TimeInterval, lastDownAge: TimeInterval) -> Bool {
+    /// A modifier held now, or released clearly after the last key, means that key was probably a shortcut the app
+    /// handled itself. The first key after a Caps Lock switch can move both counters at the same moment, so a tie
+    /// must still offer: a needless offer costs less than a missing one.
+    package mutating func shouldOffer(elapsed: TimeInterval, lastDownAge: TimeInterval,
+                                      lastModifierAge: TimeInterval = .infinity, modifierHeld: Bool = false) -> Bool {
+        guard !modifierHeld, lastModifierAge >= lastDownAge - 0.04 else { return false }
         guard !offered, elapsed <= Self.window, lastDownAge >= 0.35, lastDownAge < elapsed else { return false }
         offered = true
         return true
