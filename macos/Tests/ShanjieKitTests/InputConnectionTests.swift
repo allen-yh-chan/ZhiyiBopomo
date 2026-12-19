@@ -280,7 +280,8 @@ extension InputConnectionTestsForOffer {
         for delivered in [false, true] {
             var state = InputConnection(selected: false)
             state.connected(self)
-            state.confirmSelected(pid: 42, now: start)
+            _ = state.changed(selected: true, eligible: true, pid: 42, settled: true, now: start)
+            XCTAssertFalse(state.consume())
             state.offered(pid: 42, now: start + .seconds(5))
             if delivered { state.connected(self, keyReceived: true) }
             state.disconnected(self, transient: false)
@@ -301,7 +302,8 @@ extension InputConnectionTestsForOffer {
         for order in ["deactivateFirst", "noticeFirst", "staleThenSettled", "deactivateLast"] {
             var state = InputConnection(selected: false)
             state.connected(self)
-            state.confirmSelected(pid: 42, now: start)
+            _ = state.changed(selected: true, eligible: true, pid: 42, settled: true, now: start)
+            XCTAssertFalse(state.consume())
             state.offered(pid: 42, now: start + .seconds(5))
             if order == "deactivateFirst" { state.disconnected(self, transient: false) }
             _ = state.changed(selected: order == "staleThenSettled", eligible: true, pid: 42, now: start + .seconds(6))
@@ -327,20 +329,24 @@ extension InputConnectionTestsForOffer {
         XCTAssertFalse(state.acceptedOffer)
     }
 
-    func testConfirmedSelectionKeepsTheRapidRetry() {
+    /// The check after activation can see the second selection before its notice does.
+    func testCheckBeforeTheNoticeKeepsTheRapidRetryAndTheAnswer() {
         let start = ContinuousClock.now
-        var state = InputConnection(selected: false)
-        state.confirmSelected(pid: 42, now: start)
-        XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42), "No controller: the notice must still count")
-        state = InputConnection(selected: false)
-        state.connected(self)
-        state.confirmSelected(pid: 42, now: start)
-        XCTAssertFalse(state.consume())
-        state.disconnected(self, transient: false)
-        _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(1))
-        _ = state.changed(selected: true, eligible: true, pid: 42, now: start + .seconds(2))
-        state.connected(self)
-        XCTAssertTrue(state.consume())
+        for offered in [false, true] {
+            var state = InputConnection(selected: false)
+            state.connected(self)
+            _ = state.changed(selected: true, eligible: true, pid: 42, now: start)
+            XCTAssertFalse(state.consume())
+            if offered { state.offered(pid: 42, now: start + .seconds(1)) }
+            state.disconnected(self, transient: false)
+            _ = state.changed(selected: false, eligible: true, pid: 42, now: start + .seconds(2))
+            state.connected(self)
+            XCTAssertTrue(state.changed(selected: true, eligible: true, pid: 42, settled: true, now: start + .seconds(3)))
+            XCTAssertFalse(state.changed(selected: true, eligible: true, pid: 42, now: start + .milliseconds(3010)))
+            XCTAssertEqual(state.acceptedOffer, offered)
+            XCTAssertTrue(state.consume())
+            XCTAssertFalse(state.consume())
+        }
     }
 
     func testNoticeAfterTheFirstKeyStartsNothing() {

@@ -34,14 +34,6 @@ package struct InputConnection {
         offer = (pid, now, false)
     }
 
-    /// The system says this mode is selected while a controller is live, but the notice has not arrived.
-    /// Adopt the fact, so that a late notice of the same selection changes nothing. Schedules nothing.
-    package mutating func confirmSelected(pid: Int32, now: ContinuousClock.Instant = .now) {
-        guard !selected, current != nil else { return }
-        selected = true
-        firstSelection = (pid, now)
-    }
-
     package init(selected: Bool, startupPID: Int32? = nil, now: ContinuousClock.Instant = .now) {
         self.selected = selected
         // The selection may have launched this process before observers existed.

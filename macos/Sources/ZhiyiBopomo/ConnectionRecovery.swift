@@ -79,7 +79,8 @@ final class ConnectionRecovery {
                     guard self.selected else { refusal = .unselected; continue }
                     guard let client = NSWorkspace.shared.frontmostApplication,
                           self.eligible(client) else { refusal = .ineligible; continue }
-                    self.state.confirmSelected(pid: client.processIdentifier)
+                    // Stands in for a late or lost notice, which then changes nothing when it comes.
+                    self.observeSelection()
                     self.watch(client, start: start)
                     self.trace(.watching)
                     return
