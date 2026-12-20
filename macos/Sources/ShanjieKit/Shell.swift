@@ -2181,15 +2181,22 @@ public final class Session {
             if caretVisible && shell.isSecureInput() { hideCompositionCaret() }
             return
         }
+        guard handled else { hideCompositionCaret(); return }
         let key = KeyMap.specials[event.keyCode]
-        guard handled, key == KeyMap.left || key == KeyMap.right,
-              shell.owner === self, shell.candidateSelected < 0,
-              let marked = sentMarked, !shell.isSecureInput() else {
+        refreshCompositionCaret(navigating: key == KeyMap.left || key == KeyMap.right)
+    }
+
+    /// A pick or an insertion can also leave the cursor inside the composition. At the end only cursor
+    /// navigation looks for it, so ordinary typing never waits for these reads.
+    private func refreshCompositionCaret(navigating: Bool) {
+        guard shell.owner === self, shell.candidateSelected < 0,
+              let marked = sentMarked, navigating || marked.cursor < marked.text.utf16.count,
+              !shell.isSecureInput() else {
             hideCompositionCaret()
             return
         }
 
-        // Only query ranges during cursor navigation. Compare document offsets in UTF-16.
+        // Compare document offsets in UTF-16.
         let range = client.markedRange()
         let length = marked.text.utf16.count
         let valid = range.location != NSNotFound && range.location >= 0 && range.length == length
@@ -2495,7 +2502,9 @@ public final class Session {
         if shell.predWaiting && shell.rowShown { return true }
         applyLearningGate(engine)
         switch engine.pick(UInt32(truncatingIfNeeded: i)) {
-        case .ok(let o): apply(o)
+        case .ok(let o):
+            apply(o)
+            refreshCompositionCaret(navigating: false)
         case .failed(2): Log.shell.error("core call failed, code 2")
         case .failed(let c): _ = fail(c)
         }
