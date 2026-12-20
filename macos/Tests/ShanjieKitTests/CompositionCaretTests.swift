@@ -147,6 +147,58 @@ final class CompositionCaretTests: XCTestCase {
         XCTAssertNil(c.client.caretPosition)
     }
 
+    private func cursor(_ c: Controller) throws -> Int {
+        guard case .mark(_, let cursor, _)? = c.client.calls.last else { throw XCTSkip("no marked text") }
+        return cursor
+    }
+
+    func testZhiyiBopomoCaretFollowsPickInsideComposition() throws {
+        for click in [false, true] {
+            let c = try composing()
+            for _ in 0..<3 { c.press(123) }
+            XCTAssertEqual(c.client.caretPosition, 0)
+            c.press(125)
+            XCTAssertNil(c.client.caretPosition)
+            XCTAssertTrue(c.panel.visible)
+            if click { XCTAssertTrue(c.session.candidateSelected(at: 0)) } else { c.press(Keys.enter) }
+            let next = try cursor(c)
+            XCTAssertTrue(c.client.text.isEmpty)
+            XCTAssertGreaterThan(next, 0, "the pick moves on")
+            XCTAssertLessThan(next, c.client.marked.utf16.count)
+            XCTAssertEqual(c.client.caretPosition, next, "click: \(click)")
+        }
+    }
+
+    func testZhiyiBopomoCaretFollowsInsertionButNotTypingAtEnd() throws {
+        let c = try composing()
+        c.press(123)
+        c.type("2")
+        let inside = try cursor(c)
+        XCTAssertLessThan(inside, c.client.marked.utf16.count)
+        XCTAssertEqual(c.client.caretPosition, inside)
+        let d = try composing()
+        let reads = d.client.reads
+        d.type("2")
+        XCTAssertNil(d.client.caretPosition)
+        XCTAssertEqual(d.client.reads, reads, "typing at the end asks the client nothing more")
+    }
+
+    func testZhiyiBopomoCaretAfterPickLeavesNativeAndSecureAlone() throws {
+        let native = try composing("org.example.editor")
+        for _ in 0..<3 { native.press(123) }
+        native.press(125)
+        native.client.onSelectionRead = { native.client.selectedOverride = NSRange(location: (try? self.cursor(native)) ?? 0, length: 0) }
+        native.press(Keys.enter)
+        XCTAssertNil(native.client.caretPosition)
+        var secure = false
+        let c = try composing(secure: { secure })
+        for _ in 0..<3 { c.press(123) }
+        c.press(125)
+        secure = true
+        c.session.candidateSelected(at: 0)
+        XCTAssertNil(c.client.caretPosition)
+    }
+
     func testZhiyiBopomoCaretFollowsClientCapabilities() throws {
         let c = try composing("org.example.editor")
         let before = c.client.requested
