@@ -148,8 +148,9 @@ final class CompositionCaretTests: XCTestCase {
     }
 
     private func cursor(_ c: Controller) throws -> Int {
-        guard case .mark(_, let cursor, _)? = c.client.calls.last else { throw XCTSkip("no marked text") }
-        return cursor
+        var cursor: Int?
+        if case .mark(_, let at, _)? = c.client.calls.last { cursor = at }
+        return try XCTUnwrap(cursor)
     }
 
     func testZhiyiBopomoCaretFollowsPickInsideComposition() throws {
